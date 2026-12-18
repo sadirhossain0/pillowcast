@@ -1,0 +1,202 @@
+// The whole app against a fake Plex server: sign in, browse, play real video, the sleep timer,
+// "Still watching?", up next, links, and stopping at the end of an episode.
+//
+//   flutter test integration_test -d linux|windows|<android device>
+//   flutter drive --driver test_driver/integration_test.dart --target integration_test/app_test.dart   (saves screenshots)
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:pillowcast/core/platform.dart';
+import 'package:pillowcast/core/plex_api.dart';
+import 'package:pillowcast/core/plex_models.dart';
+import 'package:pillowcast/core/prefs.dart';
+import 'package:pillowcast/core/sleep_timer.dart';
+import 'package:pillowcast/main.dart';
+import 'package:pillowcast/player/activity.dart';
+import 'package:pillowcast/player/player_controller.dart';
+import 'package:pillowcast/player/window_modes.dart';
+import 'package:pillowcast/state/app_model.dart';
+import 'package:pillowcast/state/link_runner.dart';
+import 'package:pillowcast/ui/nav.dart';
+
+import '../test/support/fake_plex.dart';
+
+final _root = GlobalKey();
+final _shots = <String, String>{};
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  late FakePlex fake;
+
+  setUpAll(() async {
+    MediaKit.ensureInitialized();
+    await Prefs.load();
+    await Prefs.instance.clear();
+    SecretStore.inMemory = true;
+    await DevicePlatform.init();
+    await WindowModes.initDesktop();
+    fake = await FakePlex.start();
+    PlexIdentity.plexTv = fake.base;
+    PlexIdentity.appPlexTv = fake.base;
+  });
+
+  tearDownAll(() => fake.close());
+
+  testWidgets('sign in, browse, play, and fall asleep', (tester) async {
+    final app = AppModel(openBrowser: (_) async {});
+    await tester.pumpWidget(RepaintBoundary(key: _root, child: PillowcastApp(app: app, listenForLinks: false)));
+
+    // ---- Sign in
+    await pumpUntil(tester, () => find.text('Sign in with Plex').evaluate().isNotEmpty, 'the sign-in screen');
+    await shot(tester, '1-sign-in');
+    await tester.tap(find.text('Sign in with Plex'));
+    await pumpUntil(tester, () => app.phase == Phase.ready, 'signing in', timeout: 30);
+
+    // ---- Home
+    await pumpUntil(tester, () => find.text('Continue Watching').evaluate().isNotEmpty, 'the home screen');
+    await settle(tester);
+    await shot(tester, '2-home');
+    expect(find.text('Recently Added Movies'), findsWidgets);
+
+    // ---- A show
+    await tester.ensureVisible(find.text('Sleepy Hollow Lane').first);
+    await tester.tap(find.text('Sleepy Hollow Lane').first);
+    final play = find.textContaining(RegExp(r'^(Resume|Play Next Episode)$'));
+    await pumpUntil(tester, () => play.evaluate().isNotEmpty, 'the show page');
+    await settle(tester);
+    await shot(tester, '3-detail');
+
+    // ---- Play: episode 2 resumes at 0:12
+    await tester.tap(play.first);
+    await pumpUntil(tester, () => (PlayerRegistry.current?.isPlaying ?? false) && PlayerRegistry.current!.currentTime > 13,
+        'episode 2 playing from where it was left', timeout: 40);
+    final c = PlayerRegistry.current!;
+    expect(c.item?.ratingKey, '212');
+    expect(c.duration, closeTo(40, 1.5));
+    expect(c.nextItem?.ratingKey, '213');
+    await pumpUntil(tester, () => fake.timelines.any((t) => t['ratingKey'] == '212' && t['state'] == 'playing'),
+        'a position report', timeout: 15);
+    await shot(tester, '4-player');
+
+    // ---- Sleep timer, from the controls
+    final mouse = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
+    await mouse.addPointer(location: tester.getCenter(find.byType(Scaffold).last));
+    await mouse.moveBy(const Offset(10, 10));
+    await tester.pump(const Duration(milliseconds: 300));
+    if (!DevicePlatform.isTV) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
+    } else {
+      await tester.tap(find.byTooltip('Sleep timer (T)'));
+    }
+    await pumpUntil(tester, () => find.text('SLEEP IN').evaluate().isNotEmpty, 'the sleep timer menu');
+    await settle(tester);
+    await shot(tester, '5-sleep-timer');
+    await tester.tap(find.text(minutesText(15)));
+    await pumpUntil(tester, () => c.sleepTimer.chosenMinutes == 15, 'a 15-minute sleep timer');
+    await mouse.removePointer();
+
+    // ---- …and from a pillowcast:// link
+    final runner = LinkRunner(app);
+    await runner.run(Uri.parse('pillowcast://sleep?minutes=30'));
+    await tester.pump();
+    expect(c.sleepTimer.chosenMinutes, 30);
+    await runner.run(Uri.parse('pillowcast://pause'));
+    await pumpUntil(tester, () => !c.isPlaying, 'a pause link');
+    await runner.run(Uri.parse('pillowcast://toggle'));
+    await pumpUntil(tester, () => c.isPlaying, 'a toggle link');
+
+    // ---- Still watching?
+    // Nobody has touched anything for a while…
+    Activity.lastInput = DateTime.now().subtract(const Duration(minutes: 5));
+    c.askStillWatchingNow(grace: 3);
+    await pumpUntil(tester, () => find.text('Still watching?').evaluate().isNotEmpty, 'the Still Watching question');
+    await shot(tester, '6-still-watching');
+    await pumpUntil(tester, () => !c.isPlaying, 'pausing when nobody answers', timeout: 10);
+    // It remembers where you dozed off and offers to go back there.
+    await pumpUntil(tester, () => find.text('Sleep well').evaluate().isNotEmpty, 'the Sleep Well card');
+    expect(c.lastDoze?.item.ratingKey, '212');
+    await shot(tester, '7-sleep-well');
+    c.play();
+    await pumpUntil(tester, () => c.isPlaying, 'playing again');
+
+    // ---- Up next
+    c.seek(37);
+    await pumpUntil(tester, () => c.upNextSecondsLeft != null, 'the Up Next countdown', timeout: 15);
+    await settle(tester);
+    await shot(tester, '8-up-next');
+    expect(fake.scrobbled, contains('212'));
+    await tester.tap(find.text('Play Now'));
+    await pumpUntil(tester, () => c.item?.ratingKey == '213' && c.isPlaying && c.currentTime > 1 && c.duration > 30, 'episode 3',
+        timeout: 30);
+
+    // ---- "When this video ends", by link
+    await runner.run(Uri.parse('pillowcast://sleep?end'));
+    expect(c.sleepTimer.mode, SleepMode.endOfItem);
+    c.seek(37);
+    await pumpUntil(tester, () => !c.isPlaying && c.sleepTimer.mode == SleepMode.off, 'stopping at the end', timeout: 15);
+    await tester.pump(const Duration(seconds: 2));
+    expect(c.item?.ratingKey, '213', reason: 'nothing more plays after the sleep timer ends');
+    expect(c.upNextSecondsLeft, isNull);
+    await shot(tester, '9-stopped-at-end');
+
+    // ---- Back to the app
+    await navigatorKey.currentState!.maybePop();
+    await pumpUntil(tester, () => PlayerRegistry.current == null, 'closing the player', timeout: 10);
+    await settle(tester);
+    expect(fake.scrobbled, contains('213'));
+  });
+}
+
+/// Pumps frames until [done], failing after [timeout] seconds. The app animates constantly, so
+/// pumpAndSettle would never return.
+Future<void> pumpUntil(WidgetTester tester, bool Function() done, String what, {int timeout = 20}) async {
+  final end = DateTime.now().add(Duration(seconds: timeout));
+  while (!done()) {
+    if (DateTime.now().isAfter(end)) {
+      await shot(tester, 'failed-${what.replaceAll(RegExp(r'[^a-zA-Z0-9]+'), '-')}');
+      final c = PlayerRegistry.current;
+      final state = c == null
+          ? 'no player'
+          : 'item ${c.item?.ratingKey}, ${c.currentTime.toStringAsFixed(1)}/${c.duration.toStringAsFixed(1)} s, '
+              'playing ${c.isPlaying}, buffering ${c.isBuffering}, completed ${c.player.state.completed}, '
+              'sleep ${c.sleepTimer.mode}, up next ${c.upNextSecondsLeft}, error ${c.errorMessage}';
+      fail('Timed out waiting for $what ($state)');
+    }
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<void> settle(WidgetTester tester) async {
+  for (var i = 0; i < 12; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+/// Saves a picture of the app. Desktop runs write build/screenshots/ directly; on Android they
+/// travel back to `flutter drive` in the test's report data.
+Future<void> shot(WidgetTester tester, String name) async {
+  try {
+    final boundary = _root.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+    if (boundary == null) return;
+    final image = await boundary.toImage(pixelRatio: 1);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    if (bytes == null) return;
+    final png = bytes.buffer.asUint8List();
+    _shots[name] = base64Encode(png);
+    IntegrationTestWidgetsFlutterBinding.instance.reportData = {'screenshots': _shots};
+    if (Platform.isLinux || Platform.isWindows || Platform.isMacOS) {
+      final dir = Directory('build/screenshots')..createSync(recursive: true);
+      File('${dir.path}/$name.png').writeAsBytesSync(png);
+    }
+  } catch (e) {
+    debugPrint('Screenshot $name failed: $e');
+  }
+}

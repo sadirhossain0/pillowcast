@@ -1,0 +1,176 @@
+name: Build and test
+
+# Every push and pull request builds Pillowcast for Mac, Windows, Android phones and Android TV,
+# runs the tests, and plays real video in the app on Linux, Windows and two Android emulators
+# (a phone and a TV) against a fake Plex server. The apps and screenshots are kept as artifacts.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.50.3
+
+jobs:
+  mac:
+    name: Mac app
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Pillowcast.app
+        run: ./scripts/build.sh
+      - name: Zip
+        run: cd build && ditto -c -k --keepParent Pillowcast.app Pillowcast-mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pillowcast-mac
+          path: build/Pillowcast-mac.zip
+
+  test:
+    name: Analyze, unit tests, and the app on Linux
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pillowcast-flutter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Linux libraries (GTK, mpv, a virtual display)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgtk-3-dev libmpv-dev mpv xvfb libsecret-1-dev libjsoncpp-dev
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - name: Play video in the real app (Linux)
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" flutter test integration_test/app_test.dart -d linux
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-linux
+          path: pillowcast-flutter/build/screenshots
+          if-no-files-found: ignore
+
+  windows:
+    name: Windows app
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: pillowcast-flutter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - name: Play video in the real app (Windows)
+        run: flutter test integration_test/app_test.dart -d windows
+      - name: Build
+        run: flutter build windows --release
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath build/Pillowcast-windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pillowcast-windows
+          path: pillowcast-flutter/build/Pillowcast-windows.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-windows
+          path: pillowcast-flutter/build/screenshots
+          if-no-files-found: ignore
+
+  android:
+    name: Android app
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pillowcast-flutter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - name: Build (phones, tablets and Android TV share one APK)
+        run: flutter build apk --release
+      - run: cp build/app/outputs/flutter-apk/app-release.apk build/Pillowcast-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pillowcast-android
+          path: pillowcast-flutter/build/Pillowcast-android.apk
+
+  android-emulator:
+    name: Android ${{ matrix.device }} emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: phone
+            api-level: 34
+            target: google_apis
+            profile: pixel_6
+          - device: tv
+            api-level: 36
+            target: android-tv
+            profile: tv_1080p
+    steps:
+      - uses: actions/checkout@v4
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+        working-directory: pillowcast-flutter
+      - name: Play video in the real app (${{ matrix.device }})
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          SCREENSHOT_DIR: build/screenshots
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          profile: ${{ matrix.profile }}
+          ram-size: 4096M
+          disk-size: 6000M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          working-directory: pillowcast-flutter
+          script: flutter drive --driver test_driver/integration_test.dart --target integration_test/app_test.dart -d emulator-5554
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-android-${{ matrix.device }}
+          path: pillowcast-flutter/build/screenshots
+          if-no-files-found: ignore

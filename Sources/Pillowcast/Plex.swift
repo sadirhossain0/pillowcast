@@ -715,7 +715,9 @@ struct PlexHub: Decodable, Identifiable, Sendable {
 
     var isContinueWatching: Bool {
         let id = identifier.lowercased()
-        return id.contains("continuewatching") || id.contains("ondeck") || id.contains("inprogress")
+        // Current servers call it "home.continue"; older ones "home.ondeck" or "…continueWatching".
+        return id == "home.continue" || id.hasSuffix(".continue")
+            || id.contains("continuewatching") || id.contains("ondeck") || id.contains("inprogress")
     }
 
     enum CodingKeys: String, CodingKey {
