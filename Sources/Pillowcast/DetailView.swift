@@ -238,6 +238,29 @@ struct ItemDetailView: View {
                 .transition(.scale(scale: 0.9).combined(with: .opacity))
             }
 
+            if let doze = SleepJournal.shared.record(for: shown) {
+                DozeResumeButton(record: doze, onShowPage: shown.type == "show")
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+            }
+
+            if shown.isPlayable || nextEpisode != nil {
+                Button { launcher.play(nextEpisode ?? shown, isPrivate: true) } label: {
+                    Image(systemName: "eye.slash")
+                }
+                .buttonStyle(PillButtonStyle())
+                .help("Play privately: doesn't update your watch history or Continue Watching")
+            }
+
+            if shown.type == "show" {
+                let inMix = SleepMix.shared.contains(shown)
+                Button { withAnimation(Theme.spring) { SleepMix.shared.toggle(shown) } } label: {
+                    Image(systemName: inMix ? "moon.stars.fill" : "moon.stars")
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .buttonStyle(PillButtonStyle())
+                .help(inMix ? "In your Sleep Mix (click to remove)" : "Add to Sleep Mix")
+            }
+
             if let trailer = extras.first(where: \.isTrailer) {
                 Button { launcher.play(trailer) } label: {
                     Label("Trailer", systemImage: "film")

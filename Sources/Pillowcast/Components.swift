@@ -356,16 +356,19 @@ struct PlayLauncher {
     let app: AppModel
     let openWindow: OpenWindowAction
 
-    func play(_ item: PlexItem, resume: Bool = true, playlist: PlexItem? = nil) {
+    /// `isPrivate`: plays without updating watch history or Continue Watching.
+    func play(_ item: PlexItem, resume: Bool = true, playlist: PlexItem? = nil, isPrivate: Bool = false) {
         if item.isPlayable {
             openWindow(value: PlayRequest(
                 ratingKey: item.ratingKey, resume: resume,
-                serverID: item.serverID, playlistKey: playlist?.ratingKey
+                serverID: item.serverID, playlistKey: playlist?.ratingKey, isPrivate: isPrivate
             ))
         } else if item.isContainer {
             Task {
                 if let episode = await app.episodeToPlay(in: item) {
-                    openWindow(value: PlayRequest(ratingKey: episode.ratingKey, resume: resume, serverID: episode.serverID))
+                    openWindow(value: PlayRequest(
+                        ratingKey: episode.ratingKey, resume: resume, serverID: episode.serverID, isPrivate: isPrivate
+                    ))
                 }
             }
         } else if item.isPlaylist {
@@ -375,7 +378,7 @@ struct PlayLauncher {
                 else { return }
                 openWindow(value: PlayRequest(
                     ratingKey: first.ratingKey, resume: resume,
-                    serverID: first.serverID, playlistKey: item.ratingKey
+                    serverID: first.serverID, playlistKey: item.ratingKey, isPrivate: isPrivate
                 ))
             }
         }
@@ -394,6 +397,11 @@ struct ItemContextMenu: View {
             if item.progress != nil {
                 Button("Play from Beginning") { launcher.play(item, resume: false) }
             }
+            Button("Play Privately") { launcher.play(item, isPrivate: true) }
+        }
+        if item.type == "show" {
+            let inMix = SleepMix.shared.contains(item)
+            Button(inMix ? "Remove from Sleep Mix" : "Add to Sleep Mix") { SleepMix.shared.toggle(item) }
         }
         if item.isPlayable || item.isContainer {
             Divider()

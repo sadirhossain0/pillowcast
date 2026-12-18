@@ -1036,6 +1036,16 @@ struct PlexServer: Hashable, Sendable {
         )
     }
 
+    /// Sets where a video resumes from (what "Continue Watching" shows), without playing it.
+    func setProgress(_ ratingKey: String, seconds: Double) async throws {
+        try await send("/:/progress", [
+            ("key", ratingKey),
+            ("identifier", "com.plexapp.plugins.library"),
+            ("time", "\(Int(seconds * 1000))"),
+            ("state", "stopped"),
+        ])
+    }
+
     /// Saves the audio / subtitle choice on the server, the same way Plex's own apps do.
     func selectStreams(partID: Int, audioID: Int?, subtitleID: Int?) async throws {
         var query = [("allParts", "1")]

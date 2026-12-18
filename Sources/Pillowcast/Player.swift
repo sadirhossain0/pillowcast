@@ -14,6 +14,15 @@ struct PlayRequest: Codable, Hashable {
     var serverID: String? = nil
     /// When playing from a playlist, "next" follows the playlist instead of the show.
     var playlistKey: String? = nil
+    /// Private viewing: doesn't update watch history or Continue Watching.
+    var isPrivate = false
+    /// Random episodes from the Sleep Mix shows instead of `ratingKey`.
+    var sleepMix = false
+    /// A sleep timer to start with: minutes, or "stop after this many more episodes".
+    var sleepMinutes: Int? = nil
+    var sleepAfterEpisodes: Int? = nil
+    /// Start here (seconds) instead of the saved position.
+    var startAt: Double? = nil
 }
 
 /// Timeline preview thumbnails from the server's BIF file: a small JPEG every few seconds.
@@ -97,7 +106,7 @@ final class SleepTimer {
     /// How long before the end the volume starts fading.
     static let fadeDuration: TimeInterval = 60
 
-    static func presetTitle(_ minutes: Int) -> String {
+    nonisolated static func presetTitle(_ minutes: Int) -> String {
         minutes < 60 ? "\(minutes) Minutes" : minutes % 60 == 0
             ? "\(minutes / 60) Hour\(minutes == 60 ? "" : "s")"
             : "\(minutes / 60)½ Hours"
@@ -106,6 +115,8 @@ final class SleepTimer {
     private(set) var mode: Mode = .off
     private(set) var remaining: TimeInterval = 0
     private(set) var chosenMinutes: Int?
+    /// "After N more episodes": how many still play after the current video.
+    private(set) var itemsLeft = 0
 
     var fadeOut: Bool = UserDefaults.standard.bool(forKey: Prefs.sleepFade) {
         didSet { UserDefaults.standard.set(fadeOut, forKey: Prefs.sleepFade) }
@@ -126,23 +137,29 @@ final class SleepTimer {
     var shortLabel: String {
         switch mode {
         case .off: ""
-        case .endOfItem: "End"
+        case .endOfItem: itemsLeft == 0 ? "End" : "+\(itemsLeft)"
         case .countdown: formatTime(remaining.rounded(.up))
         }
+    }
+
+    var endOfItemLabel: String {
+        itemsLeft == 0 ? "Sleeping after this video" : "Stopping after \(itemsLeft) more episode\(itemsLeft == 1 ? "" : "s")"
     }
 
     func start(minutes: Int) {
         mode = .countdown
         chosenMinutes = minutes
+        itemsLeft = 0
         remaining = TimeInterval(minutes * 60)
         onTick(remaining)
         startTicker()
     }
 
-    func startEndOfItem() {
+    func startEndOfItem(more: Int = 0) {
         stopTicker()
         mode = .endOfItem
         chosenMinutes = nil
+        itemsLeft = max(0, more)
         remaining = 0
         onTick(.infinity)
     }
@@ -157,14 +174,24 @@ final class SleepTimer {
         stopTicker()
         mode = .off
         chosenMinutes = nil
+        itemsLeft = 0
         remaining = 0
         onTick(.infinity)
+    }
+
+    /// A video ended in end-of-item mode. True when playback should stop now.
+    func videoEnded() -> Bool {
+        guard mode == .endOfItem else { return false }
+        guard itemsLeft > 0 else { return true }
+        itemsLeft -= 1
+        return false
     }
 
     func fire() {
         stopTicker()
         mode = .off
         chosenMinutes = nil
+        itemsLeft = 0
         remaining = 0
         onFire()
     }
@@ -240,7 +267,7 @@ final class PlayerController {
         didSet { player.isMuted = isMuted }
     }
 
-    /// 1 normally; ramps down to 0 during the sleep timer's last minute.
+    /// 1 normally; ramps down to 0 during the sleep timer's last minute, or while asking "Still watching?".
     private var fadeLevel: Double = 1 {
         didSet { applyVolume() }
     }
@@ -266,6 +293,36 @@ final class PlayerController {
     private(set) var isMiniPlayer = false
     /// Timeline preview thumbnails, when the server has made them for this video.
     private(set) var previews: PreviewThumbnails?
+
+    /// Private viewing: nothing is reported to the server, so watch history and Continue Watching stay as they were.
+    var isPrivate = false {
+        didSet { if oldValue, !isPrivate { report(state: isPlaying ? "playing" : "paused") } }
+    }
+    /// Playing random episodes from the Sleep Mix.
+    private(set) var isSleepMix = false
+    /// Seconds left before the "Still watching?" question pauses playback; nil when not asking.
+    private(set) var stillWatchingLeft: Int?
+    /// Where you were last awake, when the sleep timer stopped playback with nobody at the Mac.
+    private(set) var lastDoze: DozeRecord?
+    /// The normal player window floats above other windows.
+    var keepOnTop: Bool = UserDefaults.standard.bool(forKey: Prefs.keepOnTop) {
+        didSet {
+            UserDefaults.standard.set(keepOnTop, forKey: Prefs.keepOnTop)
+            applyWindowLevel()
+        }
+    }
+    /// How solid the mini player is (1: not see-through).
+    var miniOpacity: Double = UserDefaults.standard.double(forKey: Prefs.miniOpacity) {
+        didSet {
+            UserDefaults.standard.set(miniOpacity, forKey: Prefs.miniOpacity)
+            if isMiniPlayer { window?.animator().alphaValue = miniOpacity }
+        }
+    }
+    static let miniOpacities: [Double] = [1, 0.85, 0.7, 0.55, 0.4]
+    /// The mini player lets clicks through to the windows below it.
+    private(set) var isClickThrough = false
+    /// A short message over the video, such as "Keep on Top is on".
+    private(set) var toast: String?
 
     var autoplayNext: Bool = UserDefaults.standard.bool(forKey: Prefs.autoplay) {
         didSet { UserDefaults.standard.set(autoplayNext, forKey: Prefs.autoplay) }
@@ -298,6 +355,28 @@ final class PlayerController {
     @ObservationIgnored private var playlistKey: String?
     @ObservationIgnored private var frameBeforeMini: NSRect?
     @ObservationIgnored private var miniAfterFullScreen = false
+    /// Finds a server by machine identifier: the Sleep Mix and "next" can cross servers.
+    @ObservationIgnored var serverLookup: ((String?) -> PlexServer?)?
+    @ObservationIgnored weak var bedtimeLayer: CALayer?
+    @ObservationIgnored private var bedtimeLevel: Double = 0
+    @ObservationIgnored private var timerFade: Double = 1 {
+        didSet { updateFade() }
+    }
+    @ObservationIgnored private var idleFade: Double = 1 {
+        didSet { updateFade() }
+    }
+    @ObservationIgnored private var stillWatchingDeadline: Date?
+    @ObservationIgnored private var lastActivity = Date()
+    /// The last moment you were known to be awake: what was playing, and where.
+    @ObservationIgnored private var awakeItem: PlexItem?
+    @ObservationIgnored private var awakePosition: Double = 0
+    /// Videos that started after that moment, with nobody touching the Mac.
+    @ObservationIgnored private var startedWhileIdle: [PlexItem] = []
+    /// No position reports for this item until you press play: it played on while you slept.
+    @ObservationIgnored private var quietKey: String?
+    @ObservationIgnored private var mixEpisodes: [String: [PlexItem]] = [:]
+    @ObservationIgnored private var mixRecent: [String] = []
+    @ObservationIgnored private var toastTask: Task<Void, Never>?
 
     // MARK: Setup
 
@@ -332,6 +411,7 @@ final class PlayerController {
         window.titlebarAppearsTransparent = true
         window.collectionBehavior.insert(.fullScreenPrimary)
         isFullScreen = window.styleMask.contains(.fullScreen)
+        applyWindowLevel()
 
         let center = NotificationCenter.default
         windowObservers.append(center.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
@@ -365,11 +445,18 @@ final class PlayerController {
 
     func load(_ request: PlayRequest, server: PlexServer?) async {
         setUpIfNeeded()
+        PlayerRegistry.shared.add(self)
+        isPrivate = request.isPrivate
+        startRequestedSleepTimer(request)
         if let url = request.testURL {
             title = url.lastPathComponent.isEmpty ? "Test Stream" : url.lastPathComponent
             subtitle = "Test stream"
             startPlayback(url: url, headers: [:], resumeAt: 0)
             updateNowPlaying()
+            return
+        }
+        if request.sleepMix {
+            await startSleepMix(fallback: server)
             return
         }
         guard let server else {
@@ -380,14 +467,17 @@ final class PlayerController {
         playlistKey = request.playlistKey
         do {
             let item = try await server.metadata(request.ratingKey)
-            begin(item, resumeAt: request.resume ? Double(item.viewOffset ?? 0) / 1000 : 0)
+            let saved = request.resume ? Double(item.viewOffset ?? 0) / 1000 : 0
+            begin(item, resumeAt: request.startAt ?? saved)
         } catch {
             fail(error.localizedDescription)
         }
     }
 
-    private func begin(_ newItem: PlexItem, resumeAt: Double) {
+    private func begin(_ newItem: PlexItem, resumeAt: Double, on newServer: PlexServer? = nil) {
         finishSession()
+        quietKey = nil
+        if let newServer { server = newServer }
         item = newItem
         errorMessage = nil
         forceTranscode = false
@@ -404,6 +494,7 @@ final class PlayerController {
             title = newItem.title
             subtitle = newItem.year.map(String.init) ?? ""
         }
+        if isSleepMix { subtitle = subtitle.isEmpty ? "Sleep Mix" : "Sleep Mix · " + subtitle }
 
         let part = newItem.media.first?.parts.first
         audioStreams = part?.streams.filter { $0.streamType == 2 } ?? []
@@ -414,6 +505,8 @@ final class PlayerController {
 
         duration = Double(newItem.duration ?? newItem.media.first?.duration ?? 0) / 1000
         currentTime = resumeAt
+        // Started by hand, you're awake; started by autoplay with nobody at the Mac, maybe not.
+        if idleSeconds < 10 { noteAwake() } else { startedWhileIdle.append(newItem) }
         startStream(at: resumeAt)
         loadNextItem(after: newItem)
         loadPreviews(for: newItem)
@@ -556,9 +649,12 @@ final class PlayerController {
         isPlaying = playing
         if playing {
             pausedBySleepTimer = false
-            fadeLevel = sleepTimer.mode == .countdown && sleepTimer.fadeOut
+            timerFade = sleepTimer.mode == .countdown && sleepTimer.fadeOut
                 ? min(1, sleepTimer.remaining / SleepTimer.fadeDuration) : 1
+        } else {
+            endStillWatching()
         }
+        updateBedtimeLook()
         report(state: playing ? "playing" : "paused")
         updateNowPlaying()
     }
@@ -568,6 +664,7 @@ final class PlayerController {
         currentTime = seconds
         updateMarker(at: seconds)
         if isPlaying, Date().timeIntervalSince(lastReport) > 10 { report(state: "playing") }
+        watchForSleep()
     }
 
     // MARK: Skip intro & credits
@@ -587,7 +684,7 @@ final class PlayerController {
     /// True when skipping the credits should go straight to the next episode.
     var markerSkipsToNextEpisode: Bool {
         guard let marker = activeMarker, marker.isCredits, nextItem != nil,
-              sleepTimer.mode != .endOfItem else { return false }
+              !(sleepTimer.mode == .endOfItem && sleepTimer.itemsLeft == 0) else { return false }
         return marker.isFinal || marker.end >= duration - 3
     }
 
@@ -610,7 +707,7 @@ final class PlayerController {
     }
 
     private func report(state: String) {
-        guard let server, let item else { return }
+        guard !isPrivate, let server, let item, item.ratingKey != quietKey else { return }
         lastReport = Date()
         let time = Int(currentTime * 1000), total = Int(duration * 1000)
         let session = sessionID, key = item.ratingKey
@@ -623,16 +720,23 @@ final class PlayerController {
         if let item, let server {
             currentTime = duration
             report(state: "stopped")
-            let key = item.ratingKey
-            Task.detached { try? await server.setWatched(key, true) }
+            if !isPrivate {
+                let key = item.ratingKey
+                Task.detached { try? await server.setWatched(key, true) }
+            }
         }
         if sleepTimer.mode == .endOfItem {
-            sleepTimer.fire()
+            // "After N more episodes" keeps going even with autoplay off.
+            guard !sleepTimer.videoEnded(), let next = nextItem else {
+                sleepTimer.fire()
+                return
+            }
+            if playNextNow { playNext() } else { startUpNext(next) }
             return
         }
         if playNextNow {
             playNext()
-        } else if autoplayNext, let next = nextItem {
+        } else if autoplayNext || isSleepMix, let next = nextItem {
             startUpNext(next)
         }
     }
@@ -641,7 +745,15 @@ final class PlayerController {
 
     func play() {
         if duration > 0, currentTime >= duration - 1 { seek(to: 0) }
+        if pausedBySleepTimer, let doze = lastDoze, -doze.date.timeIntervalSinceNow < 300,
+           SleepJournal.shared.records.first(where: { $0.id == doze.id })?.answered == false
+        {
+            // Back within five minutes: you weren't asleep after all.
+            SleepJournal.shared.remove(doze.id)
+            lastDoze = nil
+        }
         pausedBySleepTimer = false
+        quietKey = nil
         player.play()
     }
 
@@ -722,6 +834,7 @@ final class PlayerController {
         frameBeforeMini = window.frame
         isMiniPlayer = true
         window.level = .floating
+        window.animator().alphaValue = miniOpacity
         window.collectionBehavior.remove(.fullScreenPrimary)
         window.collectionBehavior.insert([.canJoinAllSpaces, .fullScreenAuxiliary])
 
@@ -731,21 +844,47 @@ final class PlayerController {
         let content = NSRect(x: 0, y: 0, width: width, height: (width * ratio).rounded())
         let size = window.frameRect(forContentRect: content).size
         let visible = (window.screen ?? NSScreen.main)?.visibleFrame ?? window.frame
-        let origin = NSPoint(x: visible.maxX - size.width - 20, y: visible.minY + 20)
-        window.setFrame(NSRect(origin: origin, size: size), display: true, animate: true)
+        let target = NSRect(origin: NSPoint(x: visible.maxX - size.width - 20, y: visible.minY + 20), size: size)
+        // Shrink on the next pass, once SwiftUI has lowered the window's minimum size for mini mode;
+        // otherwise the old 560-point minimum can fight the resize.
+        DispatchQueue.main.async { [weak self, weak window] in
+            guard let self, let window, self.isMiniPlayer else { return }
+            self.animateFrame(of: window, to: target)
+        }
+    }
+
+    /// Animates a window to a frame, then sets it again in case SwiftUI's layout moved it during the animation.
+    private func animateFrame(of window: NSWindow, to frame: NSRect, then done: (() -> Void)? = nil) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.25
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            window.animator().setFrame(frame, display: true)
+        } completionHandler: {
+            onMain {
+                if window.frame != frame { window.setFrame(frame, display: true) }
+                done?()
+            }
+        }
     }
 
     func exitMiniPlayer() {
         guard let window, isMiniPlayer else { return }
-        window.level = .normal
+        setClickThrough(false)
+        window.level = keepOnTop ? .floating : .normal
+        window.animator().alphaValue = 1
         window.collectionBehavior.remove([.canJoinAllSpaces, .fullScreenAuxiliary])
         window.collectionBehavior.insert(.fullScreenPrimary)
-        // Grow the window first: the normal player's larger minimum size only applies once it's out of mini mode.
-        if let frame = frameBeforeMini {
-            window.setFrame(frame, display: true, animate: true)
+        // Grow the window first, and leave mini mode only once it's at full size: the normal player's larger
+        // minimum size and layout must not apply to the small window mid-animation.
+        guard let frame = frameBeforeMini else {
+            isMiniPlayer = false
+            return
         }
         frameBeforeMini = nil
-        isMiniPlayer = false
+        animateFrame(of: window, to: frame) { [weak self] in
+            self?.isMiniPlayer = false
+            if window.frame != frame { window.setFrame(frame, display: true) }
+        }
     }
 
     /// Escape: leaves full screen, or the mini player.
@@ -791,6 +930,15 @@ final class PlayerController {
 
     private func loadNextItem(after current: PlexItem) {
         nextItem = nil
+        if isSleepMix {
+            let currentID = current.id
+            Task { [weak self] in
+                guard let self else { return }
+                let next = await self.nextMixEpisode(excluding: currentID)
+                if self.item?.id == currentID { self.nextItem = next }
+            }
+            return
+        }
         guard let server else { return }
         let currentKey = current.ratingKey
         if let playlistKey {
@@ -835,12 +983,14 @@ final class PlayerController {
 
     func playNext() {
         cancelUpNext()
-        guard let next = nextItem, let server else { return }
+        guard let next = nextItem, let current = server else { return }
+        let target = mixServer(for: next) ?? current
+        let fromStart = isSleepMix
         isBuffering = true
         Task {
             do {
-                let full = try await server.metadata(next.ratingKey)
-                begin(full, resumeAt: Double(full.viewOffset ?? 0) / 1000)
+                let full = try await target.metadata(next.ratingKey)
+                begin(full, resumeAt: fromStart ? 0 : Double(full.viewOffset ?? 0) / 1000, on: target)
             } catch {
                 fail(error.localizedDescription)
             }
@@ -850,23 +1000,269 @@ final class PlayerController {
     // MARK: Sleep timer
 
     private func sleepTick(_ remaining: TimeInterval) {
+        defer { updateBedtimeLook() }
         guard sleepTimer.mode == .countdown, sleepTimer.fadeOut, remaining < SleepTimer.fadeDuration else {
-            if fadeLevel != 1 { fadeLevel = 1 }
+            if timerFade != 1 { timerFade = 1 }
             return
         }
-        fadeLevel = max(0, remaining / SleepTimer.fadeDuration)
+        timerFade = max(0, remaining / SleepTimer.fadeDuration)
+    }
+
+    private func updateFade() {
+        let level = min(timerFade, idleFade)
+        if level != fadeLevel { fadeLevel = level }
     }
 
     private func sleepTimerFired() {
         player.pause()
         cancelUpNext()
+        endStillWatching()
         pausedBySleepTimer = true
-        fadeLevel = 1
+        timerFade = 1
         report(state: "paused")
+        noteDozedOff()
+        if UserDefaults.standard.bool(forKey: Prefs.bedtimeLook) { setBedtimeLevel(1) }
         let action = sleepTimer.endAction
         if action != .pause {
             // Give the server a moment to record the position before the Mac sleeps.
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { SystemPower.perform(action) }
+        }
+    }
+
+    // MARK: Bedtime: "Still watching?", dozing off, the bedtime look
+
+    /// Seconds since anyone touched the Mac, a media key or a remote.
+    var idleSeconds: TimeInterval {
+        min(IdleMonitor.systemIdleSeconds, -lastActivity.timeIntervalSinceNow)
+    }
+
+    /// Input the system's idle time can't see (headphone buttons, remotes), or "I'm Still Here".
+    func noteActivity() {
+        lastActivity = Date()
+        noteAwake()
+        if stillWatchingDeadline != nil {
+            endStillWatching()
+            updateBedtimeLook()
+        }
+    }
+
+    private func noteAwake() {
+        guard let item else { return }
+        awakeItem = item
+        awakePosition = currentTime
+        if !startedWhileIdle.isEmpty { startedWhileIdle = [] }
+    }
+
+    /// Runs with every time update while playing.
+    private func watchForSleep() {
+        let idle = idleSeconds
+        if idle < 3 { noteAwake() }
+        if let deadline = stillWatchingDeadline {
+            if idle < 1.5 {
+                endStillWatching()
+            } else {
+                let left = deadline.timeIntervalSinceNow
+                let seconds = max(0, Int(left.rounded(.up)))
+                if seconds != stillWatchingLeft { stillWatchingLeft = seconds }
+                idleFade = sleepTimer.fadeOut ? max(0, min(1, left / StillWatching.grace)) : 1
+                if left <= 0 {
+                    sleepTimerFired()
+                    return
+                }
+            }
+        } else {
+            let minutes = StillWatching.minutes
+            if minutes > 0, isPlaying, idle >= Double(minutes * 60) {
+                stillWatchingDeadline = Date().addingTimeInterval(StillWatching.grace)
+                stillWatchingLeft = Int(StillWatching.grace)
+            }
+        }
+        updateBedtimeLook()
+    }
+
+    private func endStillWatching() {
+        guard stillWatchingDeadline != nil || stillWatchingLeft != nil else { return }
+        stillWatchingDeadline = nil
+        stillWatchingLeft = nil
+        idleFade = 1
+    }
+
+    /// After the sleep timer or "Still watching?" stopped playback with nobody at the Mac: remembers where you
+    /// were last awake, and what played on after that.
+    private func noteDozedOff() {
+        guard !isPrivate, let awake = awakeItem, idleSeconds >= 120 else { return }
+        let current = item
+        let slept = startedWhileIdle.filter { $0.id != awake.id }
+        let record = DozeRecord(
+            date: Date(),
+            item: JournalItem(awake),
+            position: awakePosition,
+            itemFinished: awake.id != current?.id,
+            sleptThrough: slept.map(JournalItem.init)
+        )
+        SleepJournal.shared.add(record)
+        lastDoze = record
+        if let current, slept.contains(where: { $0.id == current.id }) { quietKey = current.ratingKey }
+
+        guard SleptThroughMode.current == .keepUnwatched, let lookup = serverLookup else { return }
+        if awake.id == current?.id { seek(to: awakePosition) }
+        Task {
+            // Once the last position report has reached the server.
+            try? await Task.sleep(for: .seconds(3))
+            await SleepJournal.shared.keepUnwatched(record) { lookup($0) }
+        }
+    }
+
+    /// "Back to Where You Dozed Off", on the sleep timer's card.
+    func returnToDoze() {
+        guard let doze = lastDoze else { return }
+        lastDoze = nil
+        if doze.item.id == item?.id {
+            SleepJournal.shared.remove(doze.id)
+            seek(to: doze.position)
+            play()
+            return
+        }
+        let lookup = serverLookup
+        guard let target = lookup?(doze.item.serverID) ?? server else { return }
+        isBuffering = true
+        Task {
+            let unanswered = SleepJournal.shared.records.first(where: { $0.id == doze.id })?.needsAnswer ?? false
+            if unanswered, let lookup {
+                await SleepJournal.shared.keepUnwatched(doze) { lookup($0) }
+            }
+            SleepJournal.shared.remove(doze.id)
+            do {
+                let full = try await target.metadata(doze.item.ratingKey)
+                begin(full, resumeAt: doze.position, on: target)
+            } catch {
+                fail(error.localizedDescription)
+            }
+        }
+    }
+
+    /// Dims the picture and warms it up as the sleep timer runs out.
+    private func updateBedtimeLook() {
+        guard !pausedBySleepTimer else { return }
+        var level = 0.0
+        if UserDefaults.standard.bool(forKey: Prefs.bedtimeLook) {
+            switch sleepTimer.mode {
+            case .countdown:
+                let ramp = min(600, Double(sleepTimer.chosenMinutes ?? 10) * 60)
+                level = 1 - sleepTimer.remaining / max(ramp, 1)
+            case .endOfItem where sleepTimer.itemsLeft == 0 && duration > 0:
+                level = 1 - (duration - currentTime) / min(600, duration)
+            default:
+                break
+            }
+            if let left = stillWatchingLeft { level = max(level, 1 - Double(left) / StillWatching.grace) }
+        }
+        setBedtimeLevel(level)
+    }
+
+    private func setBedtimeLevel(_ value: Double) {
+        let level = max(0, min(1, value))
+        guard abs(level - bedtimeLevel) > 0.003 || (level == 0 && bedtimeLevel != 0) else { return }
+        bedtimeLevel = level
+        guard let layer = bedtimeLayer else { return }
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(0.8)
+        layer.isHidden = level == 0
+        // Multiplying by a warm grey dims the picture and takes the blue out of it.
+        layer.backgroundColor = CGColor(
+            srgbRed: 1 - 0.40 * level, green: 1 - 0.62 * level, blue: 1 - 0.80 * level, alpha: 1
+        )
+        CATransaction.commit()
+    }
+
+    private func startRequestedSleepTimer(_ request: PlayRequest) {
+        if let minutes = request.sleepMinutes, minutes > 0 {
+            sleepTimer.start(minutes: minutes)
+        } else if let more = request.sleepAfterEpisodes {
+            sleepTimer.startEndOfItem(more: more)
+        } else if let pending = PlayerRegistry.shared.takePendingSleep() {
+            pending.apply(to: sleepTimer)
+        }
+    }
+
+    // MARK: Sleep Mix
+
+    private func startSleepMix(fallback: PlexServer?) async {
+        isSleepMix = true
+        isPrivate = true
+        guard !SleepMix.shared.shows.isEmpty else {
+            fail("Your Sleep Mix is empty. Pick a few comfort shows under Sleep Mix first.")
+            return
+        }
+        guard let pick = await nextMixEpisode(excluding: nil), let target = mixServer(for: pick) ?? fallback else {
+            fail("Couldn't reach the servers your Sleep Mix shows are on.")
+            return
+        }
+        do {
+            let full = try await target.metadata(pick.ratingKey)
+            begin(full, resumeAt: 0, on: target)
+        } catch {
+            fail(error.localizedDescription)
+        }
+    }
+
+    private func mixServer(for item: PlexItem) -> PlexServer? {
+        item.serverID.isEmpty ? nil : serverLookup?(item.serverID)
+    }
+
+    /// A random episode of a random Sleep Mix show, avoiding ones played recently.
+    private func nextMixEpisode(excluding current: String?) async -> PlexItem? {
+        for show in SleepMix.shared.shows.shuffled() {
+            guard let target = serverLookup?(show.serverID) else { continue }
+            if mixEpisodes[show.id] == nil,
+               let episodes = try? await target.allLeaves(show.ratingKey).filter(\.isPlayable), !episodes.isEmpty
+            {
+                mixEpisodes[show.id] = episodes
+            }
+            let others = (mixEpisodes[show.id] ?? []).filter { $0.id != current }
+            guard let pick = others.filter({ !mixRecent.contains($0.id) }).randomElement() ?? others.randomElement() else {
+                continue
+            }
+            mixRecent.append(pick.id)
+            if mixRecent.count > 40 { mixRecent.removeFirst(mixRecent.count - 40) }
+            return pick
+        }
+        return nil
+    }
+
+    // MARK: Window: keep on top, see-through mini player, private viewing
+
+    private func applyWindowLevel() {
+        guard let window, !isMiniPlayer else { return }
+        window.level = keepOnTop ? .floating : .normal
+    }
+
+    func toggleKeepOnTop() {
+        keepOnTop.toggle()
+        flash(keepOnTop ? "Keep on Top is on" : "Keep on Top is off")
+    }
+
+    func setClickThrough(_ on: Bool) {
+        guard on != isClickThrough, !on || isMiniPlayer else { return }
+        isClickThrough = on
+        window?.ignoresMouseEvents = on
+        guard on else { return }
+        if miniOpacity > 0.85 { miniOpacity = 0.7 }
+        flash("Clicks go through to the windows below. Press ⌃⌘L or click Pillowcast in the Dock to undo.")
+    }
+
+    func togglePrivate() {
+        isPrivate.toggle()
+        flash(isPrivate ? "Private: this won't change your watch history" : "Private viewing is off")
+    }
+
+    func flash(_ message: String) {
+        toast = message
+        toastTask?.cancel()
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(message.count > 50 ? 6 : 3))
+            guard !Task.isCancelled else { return }
+            self?.toast = nil
         }
     }
 
@@ -924,8 +1320,12 @@ final class PlayerController {
     private func setUpRemoteCommands() {
         let center = MPRemoteCommandCenter.shared()
         func add(_ command: MPRemoteCommand, _ action: @escaping @MainActor (MPRemoteCommandEvent) -> Void) {
-            let target = command.addTarget { event in
-                onMain { action(event) }
+            let target = command.addTarget { [weak self] event in
+                onMain {
+                    // Headphone buttons and remotes don't count as input to the system's idle time.
+                    self?.noteActivity()
+                    action(event)
+                }
                 return .success
             }
             remoteTargets.append((command, target))
@@ -971,6 +1371,8 @@ final class PlayerController {
 
     func shutdown() {
         guard !isShutDown else { return }
+        PlayerRegistry.shared.remove(self)
+        toastTask?.cancel()
         cancelUpNext()
         sleepTimer.cancel()
         finishSession()

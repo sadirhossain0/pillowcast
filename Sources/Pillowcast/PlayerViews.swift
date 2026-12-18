@@ -1,5 +1,6 @@
 import AVFoundation
 import AppKit
+import CoreImage
 import SwiftUI
 
 // MARK: - Window
@@ -46,6 +47,22 @@ struct PlayerWindowView: View {
 
             SleepBanners(controller: controller)
 
+            if let toast = controller.toast {
+                Text(toast)
+                    .font(controller.isMiniPlayer ? .caption.weight(.medium) : .callout.weight(.medium))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .environment(\.colorScheme, .dark)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: controller.isMiniPlayer ? 300 : 460)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, controller.isMiniPlayer ? 30 : (showChrome ? 150 : 40))
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .allowsHitTesting(false)
+            }
+
             SkipMarkerButton(controller: controller, compact: controller.isMiniPlayer)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 .padding(.trailing, controller.isMiniPlayer ? 10 : 28)
@@ -66,6 +83,7 @@ struct PlayerWindowView: View {
         .ignoresSafeArea()
         .animation(.easeInOut(duration: 0.25), value: controller.upNextSecondsLeft != nil)
         .animation(.easeInOut(duration: 0.2), value: controller.activeMarker)
+        .animation(Theme.spring, value: controller.toast)
         .background(WindowAccessor { controller.bind(window: $0) })
         .onContinuousHover { phase in
             switch phase {
@@ -82,10 +100,12 @@ struct PlayerWindowView: View {
         .onChange(of: showChrome) { _, visible in controller.setWindowChromeVisible(visible) }
         .task {
             controller.onClose = { [app] in app.playbackDidEnd() }
+            controller.serverLookup = { [app] id in app.server(id: id) }
             await controller.load(request, server: app.server(id: request.serverID))
             poke()
         }
         .focusedSceneValue(\.player, controller)
+        .handlesExternalEvents(preferring: [], allowing: [])
         .navigationTitle(controller.title.isEmpty ? "Pillowcast" : controller.title)
         .frame(
             minWidth: controller.isMiniPlayer ? 240 : 560,
@@ -110,12 +130,37 @@ struct PlayerWindowView: View {
 
 final class PlayerLayerNSView: NSView {
     let playerLayer = AVPlayerLayer()
+    /// Multiplied over the picture to dim and warm it as the sleep timer runs out (the bedtime look).
+    let bedtimeLayer = CALayer()
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
+        layerUsesCoreImageFilters = true
         playerLayer.videoGravity = .resizeAspect
         playerLayer.backgroundColor = NSColor.black.cgColor
+        bedtimeLayer.compositingFilter = CIFilter(name: "CIMultiplyBlendMode")
+        bedtimeLayer.backgroundColor = NSColor.white.cgColor
+        bedtimeLayer.isHidden = true
+        bedtimeLayer.zPosition = 10
+        playerLayer.addSublayer(bedtimeLayer)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        fitBedtimeLayer()
+    }
+
+    override func layout() {
+        super.layout()
+        fitBedtimeLayer()
+    }
+
+    private func fitBedtimeLayer() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        bedtimeLayer.frame = bounds
+        CATransaction.commit()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -132,6 +177,7 @@ struct PlayerLayerView: NSViewRepresentable {
     func makeNSView(context: Context) -> PlayerLayerNSView {
         let view = PlayerLayerNSView()
         controller.attach(view.playerLayer)
+        controller.bedtimeLayer = view.bedtimeLayer
         return view
     }
 
@@ -187,6 +233,7 @@ struct PlayerOverlay: View {
                         }
                     }
                     Spacer(minLength: 12)
+                    PrivatePill(controller: controller)
                     if controller.sleepTimer.isActive {
                         SleepPill(timer: controller.sleepTimer)
                     }
@@ -276,6 +323,12 @@ struct ControlBar: View {
                     SpeedMenu(controller: controller)
                     TracksMenu(controller: controller)
                     SleepTimerMenu(timer: controller.sleepTimer)
+                    Button { controller.toggleKeepOnTop() } label: {
+                        Image(systemName: controller.keepOnTop ? "pin.fill" : "pin")
+                            .contentTransition(.symbolEffect(.replace))
+                            .foregroundStyle(controller.keepOnTop ? Theme.accent : .white)
+                    }
+                    .help(controller.keepOnTop ? "Keep on Top is on (⌃⌘T)" : "Keep on Top: stay above other windows (⌃⌘T)")
                     Button { controller.toggleMiniPlayer() } label: {
                         Image(systemName: "rectangle.inset.bottomright.filled")
                     }
@@ -430,18 +483,21 @@ enum SleepChoice: Hashable {
     case off
     case minutes(Int)
     case endOfItem
+    case afterMore(Int)
 }
 
 /// The sleep-timer options, shared by the player's button and the Playback menu.
 struct SleepTimerMenuContent: View {
     @Bindable var timer: SleepTimer
+    @AppStorage(Prefs.bedtimeLook) private var bedtimeLook = true
+    @AppStorage(Prefs.stillWatching) private var stillWatching = 60
 
     private var choice: Binding<SleepChoice> {
         Binding(
             get: {
                 switch timer.mode {
                 case .off: .off
-                case .endOfItem: .endOfItem
+                case .endOfItem: timer.itemsLeft == 0 ? .endOfItem : .afterMore(timer.itemsLeft)
                 case .countdown: .minutes(timer.chosenMinutes ?? 0)
                 }
             },
@@ -449,6 +505,7 @@ struct SleepTimerMenuContent: View {
                 switch newValue {
                 case .off: timer.cancel()
                 case .endOfItem: timer.startEndOfItem()
+                case .afterMore(let more): timer.startEndOfItem(more: more)
                 case .minutes(let minutes): timer.start(minutes: minutes)
                 }
             }
@@ -461,7 +518,11 @@ struct SleepTimerMenuContent: View {
             ForEach(SleepTimer.presets, id: \.self) { minutes in
                 Text(SleepTimer.presetTitle(minutes)).tag(SleepChoice.minutes(minutes))
             }
+            Divider()
             Text("When This Video Ends").tag(SleepChoice.endOfItem)
+            ForEach(1...3, id: \.self) { more in
+                Text(more == 1 ? "After 1 More Episode" : "After \(more) More Episodes").tag(SleepChoice.afterMore(more))
+            }
         }
         .pickerStyle(.inline)
         .labelsHidden()
@@ -473,6 +534,10 @@ struct SleepTimerMenuContent: View {
 
         Divider()
         Toggle("Fade Out Audio", isOn: $timer.fadeOut)
+        Toggle("Dim and Warm the Picture", isOn: $bedtimeLook)
+        Picker("Ask “Still Watching?”", selection: $stillWatching) {
+            ForEach(StillWatching.choices, id: \.self) { Text(StillWatching.title($0)).tag($0) }
+        }
         Picker("When the Timer Ends", selection: $timer.endAction) {
             ForEach(SleepTimer.EndAction.allCases) { action in
                 Text(action.title).tag(action)
@@ -555,7 +620,7 @@ struct SleepPill: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "moon.zzz.fill")
-            Text(timer.mode == .endOfItem ? "Sleeping after this video" : timer.shortLabel)
+            Text(timer.mode == .endOfItem ? timer.endOfItemLabel : timer.shortLabel)
                 .monospacedDigit()
         }
         .font(.callout.weight(.medium))
@@ -567,14 +632,21 @@ struct SleepPill: View {
     }
 }
 
-/// The last-minute warning and the "paused by sleep timer" card. Shown even when controls are hidden.
+/// "Still watching?", the last-minute warning and the "paused by sleep timer" card. Shown even when controls are hidden.
 struct SleepBanners: View {
     let controller: PlayerController
 
     var body: some View {
         let timer = controller.sleepTimer
+        let compact = controller.isMiniPlayer
+        let lastMinute = timer.mode == .countdown && timer.remaining <= SleepTimer.fadeDuration
         ZStack {
-            if timer.mode == .countdown, timer.remaining <= SleepTimer.fadeDuration {
+            if let left = controller.stillWatchingLeft {
+                StillWatchingCard(controller: controller, secondsLeft: left, compact: compact)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .padding(.top, compact ? 10 : 60)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            } else if lastMinute {
                 HStack(spacing: 12) {
                     Image(systemName: "moon.zzz.fill").foregroundStyle(Theme.accent)
                     Text("Pausing in \(Int(timer.remaining.rounded(.up)))s")
@@ -582,47 +654,183 @@ struct SleepBanners: View {
                     Button("+10 min") { timer.extend(minutes: 10) }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
-                    Button("Cancel") { timer.cancel() }
-                        .controlSize(.small)
+                    if !compact {
+                        Button("Cancel") { timer.cancel() }
+                            .controlSize(.small)
+                    }
                 }
-                .font(.callout.weight(.medium))
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                .font(compact ? .caption.weight(.medium) : .callout.weight(.medium))
+                .padding(.horizontal, compact ? 12 : 16)
+                .padding(.vertical, compact ? 7 : 10)
                 .background(.ultraThinMaterial, in: Capsule())
                 .environment(\.colorScheme, .dark)
                 .frame(maxHeight: .infinity, alignment: .top)
-                .padding(.top, 60)
+                .padding(.top, compact ? 10 : 60)
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
 
             if controller.pausedBySleepTimer, !controller.isPlaying {
-                VStack(spacing: 12) {
-                    Image(systemName: "moon.stars.fill")
-                        .font(.system(size: 40))
-                        .foregroundStyle(Theme.accent)
-                    Text("Paused by the sleep timer")
-                        .font(.title3.weight(.semibold))
-                    Text("Good night. Your place is saved.")
-                        .foregroundStyle(.secondary)
-                    Button {
-                        controller.play()
-                    } label: {
-                        Label("Keep Watching", systemImage: "play.fill")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .padding(.top, 4)
-                }
-                .padding(28)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .environment(\.colorScheme, .dark)
-                .transition(.opacity.combined(with: .scale(scale: 0.95)))
+                pausedCard(compact: compact)
+                    .transition(.opacity.combined(with: .scale(scale: 0.95)))
             }
         }
         .foregroundStyle(.white)
-        .animation(.easeInOut(duration: 0.3), value: timer.mode == .countdown && timer.remaining <= SleepTimer.fadeDuration)
+        .animation(.easeInOut(duration: 0.3), value: lastMinute)
+        .animation(Theme.spring, value: controller.stillWatchingLeft != nil)
         .animation(.easeInOut(duration: 0.3), value: controller.pausedBySleepTimer)
     }
+
+    private func pausedCard(compact: Bool) -> some View {
+        VStack(spacing: compact ? 8 : 12) {
+            Image(systemName: "moon.stars.fill")
+                .font(.system(size: compact ? 22 : 40))
+                .foregroundStyle(Theme.accent)
+                .symbolEffect(.breathe)
+            Text("Paused by the sleep timer")
+                .font(compact ? .callout.weight(.semibold) : .title3.weight(.semibold))
+            if !compact {
+                Text(controller.isPrivate ? "Good night." : "Good night. Your place is saved.")
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: 10) {
+                if controller.lastDoze != nil {
+                    Button { controller.returnToDoze() } label: {
+                        Label(compact ? "Rewind" : "Where I Dozed Off", systemImage: "arrow.uturn.backward")
+                    }
+                    .help(dozeLine)
+                }
+                Button { controller.play() } label: {
+                    Label(compact ? "Play" : "Keep Watching", systemImage: "play.fill")
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .controlSize(compact ? .small : .large)
+            .padding(.top, compact ? 0 : 4)
+            if !compact, controller.lastDoze != nil {
+                Text(dozeLine)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 320)
+            }
+        }
+        .padding(compact ? 14 : 28)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: compact ? 14 : 20, style: .continuous))
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var dozeLine: String {
+        guard let doze = controller.lastDoze else { return "" }
+        let place = [doze.item.code, formatTime(doze.position)].compactMap { $0 }.joined(separator: " at ")
+        var line = "You were last awake around \(place)."
+        if !doze.sleptThrough.isEmpty {
+            let summary = doze.sleptSummary
+            line += " " + summary.prefix(1).uppercased() + summary.dropFirst() + " played while you slept."
+        }
+        return line
+    }
+}
+
+/// The quiet "Still watching?" question before the player fades out and pauses.
+struct StillWatchingCard: View {
+    let controller: PlayerController
+    let secondsLeft: Int
+    let compact: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "moon.zzz.fill")
+                .foregroundStyle(Theme.accent)
+                .symbolEffect(.pulse)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(compact ? "Still watching? \(secondsLeft)s" : "Still watching?")
+                    .font(compact ? .caption.weight(.semibold) : .callout.weight(.semibold))
+                    .monospacedDigit()
+                if !compact {
+                    Text("Pausing in \(secondsLeft)s. Move the mouse to keep going.")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.7))
+                        .monospacedDigit()
+                        .contentTransition(.numericText(countsDown: true))
+                }
+            }
+            Button(compact ? "Yes" : "I'm Still Here") { controller.noteActivity() }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+        }
+        .padding(.horizontal, compact ? 12 : 16)
+        .padding(.vertical, compact ? 7 : 10)
+        .background(.ultraThinMaterial, in: Capsule())
+        .environment(\.colorScheme, .dark)
+        .animation(.default, value: secondsLeft)
+    }
+}
+
+/// Private viewing: on, it's a pill; off, a quiet eye you can click.
+struct PrivatePill: View {
+    let controller: PlayerController
+
+    var body: some View {
+        Button { controller.togglePrivate() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: controller.isPrivate ? "eye.slash.fill" : "eye")
+                    .contentTransition(.symbolEffect(.replace))
+                if controller.isPrivate {
+                    Text(controller.isSleepMix ? "Sleep Mix · Private" : "Private")
+                        .transition(.opacity)
+                }
+            }
+            .font(.callout.weight(.medium))
+            .foregroundStyle(controller.isPrivate ? Theme.accent : .white.opacity(0.65))
+            .padding(.horizontal, controller.isPrivate ? 12 : 8)
+            .padding(.vertical, 6)
+            .background(.black.opacity(controller.isPrivate ? 0.45 : 0.25), in: Capsule())
+            .overlay(Capsule().strokeBorder(Theme.accent.opacity(controller.isPrivate ? 0.35 : 0)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(controller.isSleepMix)
+        .help(controller.isPrivate
+            ? "Private viewing is on: watch history and Continue Watching won't change (⌃⌘P)"
+            : "Private viewing: play without updating watch history (⌃⌘P)")
+        .animation(Theme.spring, value: controller.isPrivate)
+    }
+}
+
+/// The mini player's see-through and click-through options.
+struct MiniWindowMenu: View {
+    let controller: PlayerController
+
+    var body: some View {
+        Menu {
+            Section("Opacity") {
+                Picker("Opacity", selection: Binding(
+                    get: { controller.miniOpacity },
+                    set: { controller.miniOpacity = $0 }
+                )) {
+                    ForEach(PlayerController.miniOpacities, id: \.self) { Text(opacityTitle($0)).tag($0) }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            }
+            Divider()
+            Toggle("Click-Through (⌃⌘L)", isOn: Binding(
+                get: { controller.isClickThrough },
+                set: { controller.setClickThrough($0) }
+            ))
+        } label: {
+            Image(systemName: "circle.lefthalf.filled")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("See-through and click-through")
+    }
+}
+
+/// "Solid", "70% Opacity".
+func opacityTitle(_ value: Double) -> String {
+    value >= 1 ? "Solid" : "\(Int((value * 100).rounded()))% Opacity"
 }
 
 struct UpNextCard: View {
@@ -757,8 +965,9 @@ struct MiniPlayerOverlay: View {
             }
 
             VStack(spacing: 0) {
-                HStack {
+                HStack(spacing: 14) {
                     Spacer()
+                    MiniWindowMenu(controller: controller)
                     Button { controller.exitMiniPlayer() } label: {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
                     }
@@ -922,6 +1131,21 @@ struct PlaybackCommands: Commands {
             Button(player?.isMiniPlayer == true ? "Exit Mini Player" : "Exit Full Screen") { player?.exitFullScreen() }
                 .keyboardShortcut(.escape, modifiers: [])
                 .disabled(player?.isFullScreen != true && player?.isMiniPlayer != true)
+            Toggle("Keep on Top", isOn: Binding(
+                get: { player?.keepOnTop ?? false },
+                set: { _ in player?.toggleKeepOnTop() }
+            ))
+            .keyboardShortcut("t", modifiers: [.command, .control])
+            .disabled(player == nil)
+            // Not tied to the focused window: a click-through mini player can't be focused.
+            Button("Click-Through Mini Player On/Off") { PlayerRegistry.shared.toggleClickThrough(preferring: player) }
+                .keyboardShortcut("l", modifiers: [.command, .control])
+            Toggle("Private Viewing", isOn: Binding(
+                get: { player?.isPrivate ?? false },
+                set: { _ in player?.togglePrivate() }
+            ))
+            .keyboardShortcut("p", modifiers: [.command, .control])
+            .disabled(player == nil || player?.isSleepMix == true)
 
             Divider()
 

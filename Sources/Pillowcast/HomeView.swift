@@ -15,6 +15,12 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 30) {
+                if let night = SleepJournal.shared.bannerRecord {
+                    DozeBanner(record: night)
+                        .padding(.horizontal, 32)
+                        .padding(.top, 14)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
                 if !featured.isEmpty {
                     HeroCarousel(items: featured)
                         .padding(.horizontal, 32)
@@ -58,6 +64,7 @@ struct HomeView: View {
             }
         }
         .animation(.easeOut(duration: 0.3), value: loading)
+        .animation(Theme.spring, value: SleepJournal.shared.bannerRecord?.id)
         .navigationTitle("Home")
         .task(id: "\(app.refreshID)|\(app.serversKey)") { await load() }
     }
