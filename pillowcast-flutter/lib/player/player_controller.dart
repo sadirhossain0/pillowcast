@@ -277,6 +277,8 @@ class PlayerController extends ChangeNotifier {
     final lower = message.toLowerCase();
     // mpv reports some harmless things as errors.
     if (!(lower.contains('failed') || lower.contains('error') || lower.contains('cannot') || lower.contains('unrecognized'))) return;
+    // Hardware decoding that doesn't work here: mpv falls back to software decoding by itself.
+    if (isHardwareDecodingNoise(lower)) return;
     if (!isTranscoding && item != null && !_forceTranscode) {
       // A file mpv couldn't open directly: retry once through Plex's transcoder.
       _forceTranscode = true;
@@ -285,6 +287,17 @@ class PlayerController extends ChangeNotifier {
     }
     if (player.state.playing) return;
     _fail('This video couldn\'t be played. ($message)');
+  }
+
+  static const _hardwareWords = [
+    'hwdec', 'hwaccel', 'avhw', 'hardware', 'cuda', 'nvdec', 'dxva', 'd3d11', 'vaapi', 'vdpau', 'vulkan',
+    'videotoolbox', 'mediacodec', 'device context', 'file cache', 'surfaces', 'frame pool',
+  ];
+
+  @visibleForTesting
+  static bool isHardwareDecodingNoise(String message) {
+    final lower = message.toLowerCase();
+    return _hardwareWords.any(lower.contains);
   }
 
   void _fail(String message) {

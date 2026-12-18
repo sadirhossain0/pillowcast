@@ -8,6 +8,7 @@ import 'package:pillowcast/core/plex_api.dart';
 import 'package:pillowcast/core/plex_models.dart';
 import 'package:pillowcast/core/prefs.dart';
 import 'package:pillowcast/core/sleep_timer.dart';
+import 'package:pillowcast/player/player_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -287,5 +288,20 @@ void main() {
       SleepMix.shared.toggle(show);
       expect(SleepMix.shared.shows, isEmpty);
     });
+  });
+
+  test('hardware decoding failures are not playback failures', () {
+    for (final m in [
+      'Failed to allocate AVHWDeviceContext.',
+      'AVHWFramesContext: Could not create the surfaces',
+      'h264: Failed setup for format dxva2_vld: hwaccel initialisation returned error.',
+      'AVHWDeviceContext: Cannot load nvcuda.dll',
+      'Failed to create file cache.',
+    ]) {
+      expect(PlayerController.isHardwareDecodingNoise(m), isTrue, reason: m);
+    }
+    for (final m in ['Failed to open http://server/file.mkv.', 'Failed to recognize file format.', 'tcp: Connection refused']) {
+      expect(PlayerController.isHardwareDecodingNoise(m), isFalse, reason: m);
+    }
   });
 }
