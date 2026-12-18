@@ -16,6 +16,11 @@ enum Prefs {
     static let sleepAction = "sleepEndAction"
     static let volume = "playerVolume"
     static let autoSkipIntro = "autoSkipIntro"
+    static let stillWatching = "stillWatchingMinutes"
+    static let bedtimeLook = "bedtimeLook"
+    static let sleptThrough = "sleptThroughEpisodes"
+    static let keepOnTop = "keepPlayerOnTop"
+    static let miniOpacity = "miniPlayerOpacity"
 
     /// The app used to be called Nightcap, with a different bundle ID and so a separate settings file.
     /// Copies those settings (Plex device ID, last server, preferences) over once.
@@ -41,12 +46,18 @@ enum Prefs {
             sleepAction: SleepTimer.EndAction.pause.rawValue,
             volume: 1.0,
             autoSkipIntro: false,
+            stillWatching: 60,
+            bedtimeLook: true,
+            sleptThrough: SleptThroughMode.ask.rawValue,
+            keepOnTop: false,
+            miniOpacity: 1.0,
         ])
     }
 }
 
 @main
 struct PillowcastApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @ViewState private var model: AppModel
 
     init() {
@@ -64,6 +75,8 @@ struct PillowcastApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1240, height: 820)
+        // pillowcast:// links are taken by AppDelegate, so no window is opened for them.
+        .handlesExternalEvents(matching: [])
         .commands {
             PlaybackCommands()
             CommandGroup(after: .toolbar) {
@@ -84,6 +97,7 @@ struct PillowcastApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 720)
         .restorationBehavior(.disabled)
+        .handlesExternalEvents(matching: [])
 
         Settings {
             SettingsView()

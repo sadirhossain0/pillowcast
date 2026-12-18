@@ -28,6 +28,18 @@
 	<string>NSApplication</string>
 	<key>NSSupportsAutomaticGraphicsSwitching</key>
 	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<!-- pillowcast:// links, for Shortcuts ("Open URLs") and other automation. -->
+			<key>CFBundleURLName</key>
+			<string>app.pillowcast.player</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>pillowcast</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Pillowcast connects to Plex Media Servers on your local network.</string>
 	<key>NSAppTransportSecurity</key>

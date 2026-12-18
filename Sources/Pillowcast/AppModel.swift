@@ -37,6 +37,8 @@ final class AppModel {
     private(set) var activeProfileUUID: String?
     /// Views reload when this changes (after a refresh, a watched toggle, or closing the player).
     var refreshID = UUID()
+    /// A message for an alert, such as a Shortcuts link that couldn't be carried out.
+    var notice: String?
 
     /// The token everything uses: the active profile's, or the signed-in account's.
     @ObservationIgnored private var token: String?

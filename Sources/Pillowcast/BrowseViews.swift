@@ -35,6 +35,18 @@ struct RootView: View {
             }
             await app.bootstrap()
         }
+        .onAppear {
+            let runner = ShortcutRunner(app: app, openWindow: openWindow)
+            LinkRouter.shared.setHandler { url in Task { await runner.run(url) } }
+        }
+        .alert("Pillowcast", isPresented: Binding(
+            get: { app.notice != nil },
+            set: { if !$0 { app.notice = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(app.notice ?? "")
+        }
     }
 
     /// Which screen is showing. A new loading message isn't a new screen.
@@ -230,6 +242,7 @@ struct FailureView: View {
 
 enum SidebarItem: Hashable {
     case home
+    case sleepMix
     case library(PlexLibrary)
     /// A server's playlists, by the server's machine identifier.
     case playlists(String)
@@ -248,6 +261,7 @@ struct BrowserView: View {
         NavigationSplitView {
             List(selection: $selection) {
                 Label("Home", systemImage: "house").tag(SidebarItem.home)
+                Label("Sleep Mix", systemImage: "moon.stars").tag(SidebarItem.sleepMix)
                 ForEach(app.servers) { server in
                     Section {
                         serverRows(server)
@@ -298,6 +312,7 @@ struct BrowserView: View {
     private func page(_ item: SidebarItem) -> some View {
         switch item {
         case .home: HomeView()
+        case .sleepMix: SleepMixView()
         case .library(let library): LibraryView(library: library)
         case .playlists(let serverID): PlaylistsView(serverID: serverID)
         }
@@ -517,37 +532,152 @@ private struct ProfilePINSheet: View {
 // MARK: - Settings
 
 struct SettingsView: View {
-    @Environment(AppModel.self) private var app
+    var body: some View {
+        TabView {
+            PlaybackSettings()
+                .tabItem { Label("Playback", systemImage: "play.rectangle") }
+            BedtimeSettings()
+                .tabItem { Label("Bedtime", systemImage: "moon.zzz") }
+            AccountSettings()
+                .tabItem { Label("Account", systemImage: "person.crop.circle") }
+        }
+        .frame(width: 540)
+    }
+}
+
+private struct PlaybackSettings: View {
     @AppStorage(Prefs.quality) private var quality = StreamQuality.original.rawValue
     @AppStorage(Prefs.directPlay) private var directPlay = true
     @AppStorage(Prefs.autoplay) private var autoplay = true
     @AppStorage(Prefs.hideDuringPiP) private var hideDuringPiP = true
-    @AppStorage(Prefs.sleepFade) private var sleepFade = true
-    @AppStorage(Prefs.sleepAction) private var sleepAction = SleepTimer.EndAction.pause.rawValue
     @AppStorage(Prefs.autoSkipIntro) private var autoSkipIntro = false
+    @AppStorage(Prefs.keepOnTop) private var keepOnTop = false
+    @AppStorage(Prefs.miniOpacity) private var miniOpacity = 1.0
 
     var body: some View {
         Form {
-            Section("Playback") {
+            Section {
                 Picker("Streaming quality", selection: $quality) {
                     ForEach(StreamQuality.allCases) { Text($0.title).tag($0.rawValue) }
                 }
                 Toggle("Play files directly when the Mac supports them", isOn: $directPlay)
                 Toggle("Play the next episode automatically", isOn: $autoplay)
                 Toggle("Skip intros automatically", isOn: $autoSkipIntro)
+            } header: {
+                Text("Playback")
+            } footer: {
                 Text("Skip Intro and Skip Credits appear when your Plex server has detected them (a Plex Pass feature).")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Section("Picture in Picture") {
+            Section {
+                Toggle("Keep new player windows on top of other windows", isOn: $keepOnTop)
+                Picker("Mini player", selection: $miniOpacity) {
+                    ForEach(PlayerController.miniOpacities, id: \.self) { Text(opacityTitle($0)).tag($0) }
+                }
                 Toggle("Hide the player window while in Picture in Picture", isOn: $hideDuringPiP)
+            } header: {
+                Text("Windows")
+            } footer: {
+                Text("Picture in Picture always floats above other windows. The mini player can also let clicks through to the windows below it (⌃⌘L).")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
+        }
+        .formStyle(.grouped)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct BedtimeSettings: View {
+    @AppStorage(Prefs.sleepFade) private var sleepFade = true
+    @AppStorage(Prefs.sleepAction) private var sleepAction = SleepTimer.EndAction.pause.rawValue
+    @AppStorage(Prefs.stillWatching) private var stillWatching = 60
+    @AppStorage(Prefs.bedtimeLook) private var bedtimeLook = true
+    @AppStorage(Prefs.sleptThrough) private var sleptThrough = SleptThroughMode.ask.rawValue
+
+    var body: some View {
+        Form {
             Section("Sleep Timer") {
                 Toggle("Fade out the audio over the last minute", isOn: $sleepFade)
+                Toggle("Dim and warm the picture as the timer runs out", isOn: $bedtimeLook)
                 Picker("When the timer ends", selection: $sleepAction) {
                     ForEach(SleepTimer.EndAction.allCases) { Text($0.title).tag($0.rawValue) }
                 }
             }
+            Section {
+                Picker("Ask “Still watching?”", selection: $stillWatching) {
+                    ForEach(StillWatching.choices, id: \.self) { Text(StillWatching.title($0)).tag($0) }
+                }
+                Picker("Episodes that play while you're asleep", selection: $sleptThrough) {
+                    ForEach(SleptThroughMode.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+            } header: {
+                Text("Falling Asleep")
+            } footer: {
+                Text("With no keyboard or mouse input for that long, Pillowcast asks quietly, then fades out and pauses. It remembers where you dozed off, so you can pick up from there.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                ShortcutExample(title: "Next episode of a show", link: "pillowcast://play?show=The%20Office")
+                ShortcutExample(title: "…with a 45-minute sleep timer", link: "pillowcast://play?show=The%20Office&sleep=45")
+                ShortcutExample(title: "Sleep timer on what's playing", link: "pillowcast://sleep?minutes=45")
+                ShortcutExample(title: "Stop after 2 more episodes", link: "pillowcast://sleep?episodes=2")
+                ShortcutExample(title: "Start the Sleep Mix", link: "pillowcast://mix")
+            } header: {
+                Text("Shortcuts")
+            } footer: {
+                Text("In the Shortcuts app, add an “Open URLs” action with one of these links. Add &private=1 to play without touching your watch history; pillowcast://pause and pillowcast://resume work too.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct ShortcutExample: View {
+    let title: String
+    let link: String
+    @ViewState private var copied = false
+
+    var body: some View {
+        LabeledContent {
+            HStack(spacing: 8) {
+                Text(link)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(link, forType: .string)
+                    withAnimation { copied = true }
+                    Task {
+                        try? await Task.sleep(for: .seconds(1.5))
+                        withAnimation { copied = false }
+                    }
+                } label: {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .buttonStyle(.borderless)
+                .help("Copy link")
+            }
+        } label: {
+            Text(title)
+        }
+    }
+}
+
+private struct AccountSettings: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        Form {
             Section {
                 LabeledContent("Signed in as", value: app.user?.displayName ?? "Not signed in")
                 if app.profiles.count > 1, let profile = app.activeProfile {
@@ -571,7 +701,6 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 500)
         .fixedSize(horizontal: false, vertical: true)
     }
 }
