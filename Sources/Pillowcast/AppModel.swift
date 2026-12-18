@@ -2,7 +2,21 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// Sign-in, server choice and library list: everything the browsing window needs.
+/// One of the account's servers, and how connecting to it went.
+struct ServerState: Identifiable, Sendable {
+    let resource: PlexResource
+    var connection: PlexServer?
+    var libraries: [PlexLibrary] = []
+    var isConnecting = true
+    var error: String?
+
+    var id: String { resource.clientIdentifier }
+    var name: String { resource.name }
+    var isOnline: Bool { connection != nil }
+}
+
+/// Sign-in, servers and libraries: everything the browsing window needs.
+/// Like Plex's own apps, it connects to every server on the account at once.
 @MainActor @Observable
 final class AppModel {
     enum Phase: Equatable {
@@ -10,16 +24,14 @@ final class AppModel {
         case signedOut
         case awaitingApproval(URL)
         case loading(String)
-        case choosingServer
         case ready
         case failed(String)
     }
 
     var phase: Phase = .starting
     private(set) var user: PlexUser?
-    private(set) var servers: [PlexResource] = []
-    private(set) var server: PlexServer?
-    private(set) var libraries: [PlexLibrary] = []
+    /// Every server on the account, yours first, each with its libraries once connected.
+    private(set) var servers: [ServerState] = []
     /// Plex Home profiles on this account (empty or one when the account has no Plex Home).
     private(set) var profiles: [PlexHomeUser] = []
     private(set) var activeProfileUUID: String?
@@ -34,10 +46,34 @@ final class AppModel {
     @ObservationIgnored private var didBootstrap = false
 
     private static let tokenAccount = "plex-user-token"
-    private static let lastServerIDKey = "lastServerID"
-    private static let lastServerURIKey = "lastServerURI"
     private static let profileTokenAccount = "plex-profile-token"
     private static let activeProfileKey = "activeProfileUUID"
+    /// The address that worked last time for each server, by machine identifier.
+    private static let serverURIsKey = "serverURIs"
+    private static let legacyServerIDKey = "lastServerID"
+    private static let legacyServerURIKey = "lastServerURI"
+
+    // MARK: Servers in use
+
+    var connectedServers: [PlexServer] { servers.compactMap(\.connection) }
+    /// The first server that answered (yours, when it's online).
+    var server: PlexServer? { connectedServers.first }
+    var libraries: [PlexLibrary] { servers.flatMap(\.libraries) }
+    var hasSeveralServers: Bool { servers.count > 1 }
+    /// Changes whenever a server comes online or goes away, so views that combine servers reload.
+    var serversKey: String { connectedServers.map(\.machineID).joined(separator: ",") }
+
+    /// The server an item or library belongs to (empty id: the first server).
+    func server(id: String?) -> PlexServer? {
+        guard let id, !id.isEmpty else { return server }
+        return connectedServers.first { $0.machineID == id }
+    }
+
+    func server(for item: PlexItem) -> PlexServer? { server(id: item.serverID) }
+
+    func serverName(_ id: String) -> String? { servers.first { $0.id == id }?.name }
+
+    // MARK: Start-up
 
     func bootstrap() async {
         guard !didBootstrap else { return }
@@ -46,9 +82,10 @@ final class AppModel {
         token = Keychain.read(Self.profileTokenAccount) ?? accountToken
         activeProfileUUID = UserDefaults.standard.string(forKey: Self.activeProfileKey)
         if token == nil {
+            authLog.info("No saved Plex sign-in: showing the sign-in screen")
             phase = .signedOut
         } else {
-            await loadServers(autoConnect: true)
+            await loadServers()
         }
     }
 
@@ -73,7 +110,7 @@ final class AppModel {
                         Keychain.save(newToken, account: Self.tokenAccount)
                         clearProfile()
                         NSApp.activate()
-                        await loadServers(autoConnect: true)
+                        await loadServers()
                         return
                     }
                 }
@@ -93,81 +130,120 @@ final class AppModel {
     }
 
     func signOut() {
+        authLog.info("Signed out")
         pinTask?.cancel()
         Keychain.delete(Self.tokenAccount)
         clearProfile()
-        UserDefaults.standard.removeObject(forKey: Self.lastServerIDKey)
-        UserDefaults.standard.removeObject(forKey: Self.lastServerURIKey)
+        for key in [Self.serverURIsKey, Self.legacyServerIDKey, Self.legacyServerURIKey] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
         token = nil
         accountToken = nil
         profiles = []
         user = nil
         servers = []
-        server = nil
-        libraries = []
         phase = .signedOut
     }
 
     // MARK: Servers
 
-    func loadServers(autoConnect: Bool) async {
+    /// Finds the account's servers and connects to all of them at once. The app opens as soon as
+    /// the first one answers; slower servers join in when they're ready.
+    func loadServers() async {
         guard let token else {
             phase = .signedOut
             return
         }
         phase = .loading("Finding your Plex servers…")
+        let resources: [PlexResource]
         do {
             async let account = PlexTV.user(token: token)
-            let found = try await PlexTV.resources(token: token).filter(\.isServer)
+            resources = try await PlexTV.resources(token: token).filter(\.isServer)
             user = try? await account
-            Task { await loadProfiles() }
-            servers = found.sorted { ($0.owned ? 0 : 1, $0.name) < ($1.owned ? 0 : 1, $1.name) }
-
-            guard !servers.isEmpty else {
-                phase = .failed("No Plex Media Servers are linked to this account.")
-                return
-            }
-            let lastID = UserDefaults.standard.string(forKey: Self.lastServerIDKey)
-            let pick = servers.first { $0.clientIdentifier == lastID } ?? (servers.count == 1 ? servers.first : nil)
-            if autoConnect, let pick {
-                await connect(to: pick)
-            } else {
-                phase = .choosingServer
-            }
         } catch PlexError.http(let code) where code == 401 || code == 422 {
             if activeProfileUUID != nil, accountToken != nil {
-                // The profile's token stopped working (for example, its PIN changed): go back to the account.
+                authLog.notice("plex.tv turned down the profile's sign-in (HTTP \(code)): going back to the account")
                 clearProfile()
                 self.token = accountToken
-                await loadServers(autoConnect: autoConnect)
+                await loadServers()
             } else {
+                authLog.error("plex.tv turned down the saved sign-in (HTTP \(code)): signing out")
                 signOut()
             }
+            return
         } catch {
             phase = .failed("Couldn't reach plex.tv. \(error.localizedDescription)")
+            return
+        }
+        Task { await loadProfiles() }
+
+        let sorted = resources.sorted { ($0.owned ? 0 : 1, $0.name) < ($1.owned ? 0 : 1, $1.name) }
+        guard !sorted.isEmpty else {
+            phase = .failed("No Plex Media Servers are linked to this account.")
+            return
+        }
+        servers = sorted.map { ServerState(resource: $0) }
+        phase = .loading(sorted.count == 1 ? "Connecting to \(sorted[0].name)…" : "Connecting to your \(sorted.count) servers…")
+
+        var saved = UserDefaults.standard.dictionary(forKey: Self.serverURIsKey) as? [String: String] ?? [:]
+        if saved.isEmpty, let id = UserDefaults.standard.string(forKey: Self.legacyServerIDKey),
+           let uri = UserDefaults.standard.string(forKey: Self.legacyServerURIKey)
+        {
+            saved[id] = uri
+        }
+
+        await withTaskGroup(of: ServerState.self) { group in
+            for state in servers {
+                let preferred = saved[state.id]
+                let resource = state.resource
+                group.addTask { await Self.connect(resource, token: token, preferredURI: preferred) }
+            }
+            for await result in group {
+                guard let index = servers.firstIndex(where: { $0.id == result.id }) else { continue }
+                withAnimation(.snappy) { servers[index] = result }
+                if let connection = result.connection {
+                    saved[result.id] = connection.baseURL.absoluteString
+                    if phase != .ready {
+                        refreshID = UUID()
+                        phase = .ready
+                    }
+                }
+            }
+        }
+        UserDefaults.standard.set(saved, forKey: Self.serverURIsKey)
+
+        if connectedServers.isEmpty {
+            let names = servers.map(\.name).joined(separator: " and ")
+            phase = .failed("Couldn't reach \(names). \(servers.first?.error ?? "")")
         }
     }
 
-    func chooseServer() {
-        phase = servers.isEmpty ? .signedOut : .choosingServer
+    /// Tries a server that didn't answer again.
+    func reconnect(_ id: String) async {
+        guard let token, let index = servers.firstIndex(where: { $0.id == id }) else { return }
+        servers[index].isConnecting = true
+        servers[index].error = nil
+        let result = await Self.connect(servers[index].resource, token: token, preferredURI: nil)
+        guard let index = servers.firstIndex(where: { $0.id == id }) else { return }
+        withAnimation(.snappy) { servers[index] = result }
     }
 
-    func connect(to resource: PlexResource) async {
-        guard let token else { return }
-        phase = .loading("Connecting to \(resource.name)…")
+    nonisolated private static func connect(_ resource: PlexResource, token: String, preferredURI: String?) async -> ServerState {
+        var state = ServerState(resource: resource)
         do {
-            let preferred = UserDefaults.standard.string(forKey: Self.lastServerURIKey)
-            let connected = try await PlexConnector.connect(resource, userToken: token, preferredURI: preferred)
-            let sections = try await connected.libraries()
-            server = connected
-            libraries = sections.filter { $0.type == "movie" || $0.type == "show" }
-            UserDefaults.standard.set(resource.clientIdentifier, forKey: Self.lastServerIDKey)
-            UserDefaults.standard.set(connected.baseURL.absoluteString, forKey: Self.lastServerURIKey)
-            refreshID = UUID()
-            phase = .ready
+            let connection = try await PlexConnector.connect(resource, userToken: token, preferredURI: preferredURI)
+            let sections = try await connection.libraries()
+            state.connection = connection
+            state.libraries = sections.filter { $0.type == "movie" || $0.type == "show" }
         } catch {
-            phase = .failed("Couldn't connect to \(resource.name). \(error.localizedDescription)")
+            state.error = error.localizedDescription
         }
+        state.isConnecting = false
+        return state
+    }
+
+    func retry() async {
+        await loadServers()
     }
 
     // MARK: Plex Home profiles
@@ -196,20 +272,14 @@ final class AppModel {
             activeProfileUUID = profile.uuid
         }
         token = profile.isAdmin ? accountToken : profileToken
-        server = nil
-        libraries = []
-        UserDefaults.standard.removeObject(forKey: Self.lastServerURIKey)
-        await loadServers(autoConnect: true)
+        servers = []
+        await loadServers()
     }
 
     private func clearProfile() {
         Keychain.delete(Self.profileTokenAccount)
         UserDefaults.standard.removeObject(forKey: Self.activeProfileKey)
         activeProfileUUID = nil
-    }
-
-    func retry() async {
-        await loadServers(autoConnect: true)
     }
 
     // MARK: Library actions
@@ -219,14 +289,14 @@ final class AppModel {
     }
 
     func setWatched(_ item: PlexItem, _ watched: Bool) async {
-        guard let server else { return }
+        guard let server = server(for: item) else { return }
         try? await server.setWatched(item.ratingKey, watched)
         refresh()
     }
 
     /// For a show or season, the episode "Play" should start: the one in progress, else the first unwatched.
     func episodeToPlay(in item: PlexItem) async -> PlexItem? {
-        guard let server else { return nil }
+        guard let server = server(for: item) else { return nil }
         let episodes: [PlexItem]
         if item.type == "season" {
             episodes = (try? await server.children(item.ratingKey)) ?? []

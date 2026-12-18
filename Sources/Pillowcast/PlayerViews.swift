@@ -82,7 +82,7 @@ struct PlayerWindowView: View {
         .onChange(of: showChrome) { _, visible in controller.setWindowChromeVisible(visible) }
         .task {
             controller.onClose = { [app] in app.playbackDidEnd() }
-            await controller.load(request, server: app.server)
+            await controller.load(request, server: app.server(id: request.serverID))
             poke()
         }
         .focusedSceneValue(\.player, controller)
@@ -258,6 +258,7 @@ struct ControlBar: View {
                     Button { controller.togglePlayPause() } label: {
                         Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
                             .font(.system(size: 30))
+                            .contentTransition(.symbolEffect(.replace.downUp))
                             .frame(width: 36)
                     }
                     .help("Play/Pause (Space)")
@@ -281,6 +282,7 @@ struct ControlBar: View {
                     .help("Mini Player: a small window that stays on top (⇧⌘M)")
                     Button { controller.togglePictureInPicture() } label: {
                         Image(systemName: controller.isPiPActive ? "pip.exit" : "pip.enter")
+                            .contentTransition(.symbolEffect(.replace))
                     }
                     .disabled(!controller.isPiPPossible && !controller.isPiPActive)
                     .help("Picture in Picture (⌥⌘P)")
@@ -288,6 +290,7 @@ struct ControlBar: View {
                         Image(systemName: controller.isFullScreen
                             ? "arrow.down.right.and.arrow.up.left"
                             : "arrow.up.left.and.arrow.down.right")
+                            .contentTransition(.symbolEffect(.replace))
                     }
                     .help("Full Screen (F)")
                 }
@@ -322,11 +325,12 @@ struct PlayerIconButtonStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .foregroundStyle(.white.opacity(isEnabled ? (hovering ? 1 : 0.85) : 0.3))
-                .scaleEffect(configuration.isPressed ? 0.88 : 1)
+                .shadow(color: Theme.accent.opacity(hovering && isEnabled ? 0.7 : 0), radius: 8)
+                .scaleEffect(configuration.isPressed ? 0.86 : (hovering && isEnabled ? 1.12 : 1))
                 .contentShape(Rectangle())
                 .onHover { hovering = $0 }
-                .animation(.easeOut(duration: 0.12), value: hovering)
-                .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+                .animation(Theme.hoverSpring, value: hovering)
+                .animation(.spring(response: 0.2, dampingFraction: 0.6), value: configuration.isPressed)
         }
     }
 }
@@ -360,15 +364,38 @@ struct Scrubber: View {
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .overlay(alignment: .topLeading) {
-                if let hoverX, dragValue == nil, controller.duration > 0 {
-                    Text(formatTime(Double(hoverX / width) * controller.duration))
-                        .font(.caption2.monospacedDigit())
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(.black.opacity(0.75), in: Capsule())
-                        .fixedSize()
-                        .offset(x: min(max(hoverX - 22, 0), width - 44), y: -22)
-                        .allowsHitTesting(false)
+                // Hovering or dragging shows the time there, with a preview frame when the server made them.
+                if let pointX = dragValue.map({ CGFloat($0 / duration) * width }) ?? hoverX, controller.duration > 0 {
+                    let time = Double(pointX / width) * controller.duration
+                    let preview = controller.previews?.image(at: time)
+                    let cardWidth: CGFloat = preview == nil ? 52 : 200
+                    VStack(spacing: 5) {
+                        if let preview {
+                            Image(nsImage: preview)
+                                .resizable()
+                                .aspectRatio(16 / 9, contentMode: .fill)
+                                .frame(width: cardWidth, height: cardWidth * 9 / 16)
+                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .strokeBorder(.white.opacity(0.35))
+                                )
+                                .shadow(color: .black.opacity(0.5), radius: 10, y: 4)
+                        }
+                        Text(formatTime(time))
+                            .font(.caption2.monospacedDigit().weight(.semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(.black.opacity(0.75), in: Capsule())
+                    }
+                    .fixedSize()
+                    .frame(width: cardWidth)
+                    .offset(
+                        x: min(max(pointX - cardWidth / 2, 0), width - cardWidth),
+                        y: preview == nil ? -24 : -(cardWidth * 9 / 16) - 30
+                    )
+                    .allowsHitTesting(false)
+                    .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .bottom)))
                 }
             }
             .gesture(
@@ -607,7 +634,7 @@ struct UpNextCard: View {
         HStack(spacing: 14) {
             Color.clear
                 .frame(width: 144, height: 81)
-                .overlay { RemoteImage(url: app.server?.imageURL(next.landscapePath, width: 288, height: 162)) }
+                .overlay { RemoteImage(url: app.server(for: next)?.imageURL(next.landscapePath, width: 288, height: 162)) }
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
                 Text("Up Next in \(controller.upNextSecondsLeft ?? 0)s")
@@ -719,6 +746,7 @@ struct MiniPlayerOverlay: View {
                 Button { controller.togglePlayPause() } label: {
                     Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
                         .font(.system(size: 28))
+                        .contentTransition(.symbolEffect(.replace.downUp))
                         .frame(width: 32)
                 }
                 .help("Play/Pause")

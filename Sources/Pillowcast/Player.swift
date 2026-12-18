@@ -10,6 +10,60 @@ struct PlayRequest: Codable, Hashable {
     var resume: Bool = true
     /// Plays a URL directly instead of a Plex item (used by `--play-url` for testing the player).
     var testURL: URL? = nil
+    /// The server the item is on (its machine identifier); nil means the first server.
+    var serverID: String? = nil
+    /// When playing from a playlist, "next" follows the playlist instead of the show.
+    var playlistKey: String? = nil
+}
+
+/// Timeline preview thumbnails from the server's BIF file: a small JPEG every few seconds.
+@MainActor
+final class PreviewThumbnails {
+    private let data: Data
+    private let times: [Double]
+    private let ranges: [Range<Int>]
+    private var decoded: [Int: NSImage] = [:]
+
+    /// Reads Roku's BIF format: a 64-byte header, then (timestamp, offset) pairs, then the JPEGs.
+    init?(bif data: Data) {
+        let magic: [UInt8] = [0x89, 0x42, 0x49, 0x46, 0x0D, 0x0A, 0x1A, 0x0A]
+        guard data.count > 72, Array(data.prefix(8)) == magic else { return nil }
+        let base = data.startIndex
+        func word(_ offset: Int) -> Int {
+            guard offset + 4 <= data.count else { return 0 }
+            let b = data[(base + offset)..<(base + offset + 4)].map(Int.init)
+            return b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24
+        }
+        let count = word(12)
+        let interval = word(16) == 0 ? 1000 : word(16)
+        var times: [Double] = []
+        var ranges: [Range<Int>] = []
+        for i in 0..<count {
+            let entry = 64 + i * 8
+            let start = word(entry + 4), end = word(entry + 12)
+            guard entry + 16 <= data.count, start < end, end <= data.count else { break }
+            times.append(Double(word(entry)) * Double(interval) / 1000)
+            ranges.append((base + start)..<(base + end))
+        }
+        guard !ranges.isEmpty else { return nil }
+        self.data = data
+        self.times = times
+        self.ranges = ranges
+    }
+
+    /// The frame shown at `seconds` into the video.
+    func image(at seconds: Double) -> NSImage? {
+        var low = 0, high = times.count - 1
+        while low < high {
+            let mid = (low + high + 1) / 2
+            if times[mid] <= seconds { low = mid } else { high = mid - 1 }
+        }
+        if let hit = decoded[low] { return hit }
+        guard let image = NSImage(data: data.subdata(in: ranges[low])) else { return nil }
+        if decoded.count > 300 { decoded.removeAll() }
+        decoded[low] = image
+        return image
+    }
 }
 
 /// Runs a main-actor closure from callbacks AppKit and AVFoundation make without isolation.
@@ -210,6 +264,8 @@ final class PlayerController {
     static let speeds: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
     /// The small always-on-top window mode.
     private(set) var isMiniPlayer = false
+    /// Timeline preview thumbnails, when the server has made them for this video.
+    private(set) var previews: PreviewThumbnails?
 
     var autoplayNext: Bool = UserDefaults.standard.bool(forKey: Prefs.autoplay) {
         didSet { UserDefaults.standard.set(autoplayNext, forKey: Prefs.autoplay) }
@@ -239,6 +295,7 @@ final class PlayerController {
     @ObservationIgnored private var isShutDown = false
     @ObservationIgnored private var didSizeWindow = false
     @ObservationIgnored private var autoSkippedMarkers: Set<Int> = []
+    @ObservationIgnored private var playlistKey: String?
     @ObservationIgnored private var frameBeforeMini: NSRect?
     @ObservationIgnored private var miniAfterFullScreen = false
 
@@ -320,6 +377,7 @@ final class PlayerController {
             return
         }
         self.server = server
+        playlistKey = request.playlistKey
         do {
             let item = try await server.metadata(request.ratingKey)
             begin(item, resumeAt: request.resume ? Double(item.viewOffset ?? 0) / 1000 : 0)
@@ -336,6 +394,7 @@ final class PlayerController {
         didSizeWindow = false
         activeMarker = nil
         autoSkippedMarkers = []
+        previews = nil
         cancelUpNext()
 
         if newItem.type == "episode" {
@@ -357,7 +416,20 @@ final class PlayerController {
         currentTime = resumeAt
         startStream(at: resumeAt)
         loadNextItem(after: newItem)
+        loadPreviews(for: newItem)
         updateNowPlaying()
+    }
+
+    private func loadPreviews(for item: PlexItem) {
+        guard let server, let part = item.media.first?.parts.first, part.hasPreviewThumbnails else { return }
+        let key = item.ratingKey
+        Task { [weak self] in
+            guard let data = try? await server.previewThumbnails(partID: part.id),
+                  let thumbnails = PreviewThumbnails(bif: data),
+                  self?.item?.ratingKey == key
+            else { return }
+            self?.previews = thumbnails
+        }
     }
 
     private func startStream(at position: Double) {
@@ -719,8 +791,19 @@ final class PlayerController {
 
     private func loadNextItem(after current: PlexItem) {
         nextItem = nil
-        guard current.type == "episode", let showKey = current.grandparentRatingKey, let server else { return }
+        guard let server else { return }
         let currentKey = current.ratingKey
+        if let playlistKey {
+            Task { [weak self] in
+                guard let items = try? await server.playlistItems(playlistKey),
+                      let index = items.firstIndex(where: { $0.ratingKey == currentKey }),
+                      self?.item?.ratingKey == currentKey
+                else { return }
+                self?.nextItem = items[(index + 1)...].first(where: \.isPlayable)
+            }
+            return
+        }
+        guard current.type == "episode", let showKey = current.grandparentRatingKey else { return }
         Task { [weak self] in
             guard let episodes = try? await server.allLeaves(showKey),
                   let index = episodes.firstIndex(where: { $0.ratingKey == currentKey }),

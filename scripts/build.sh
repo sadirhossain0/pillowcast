@@ -19,6 +19,15 @@ cp "$BIN" "$APP/Contents/MacOS/Pillowcast"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
-# Ad-hoc signature: enough to run on this Mac.
-codesign --force --sign - --timestamp=none "$APP" >/dev/null
+# Sign with a fixed local identity when there is one (scripts/make-signing-identity.sh makes it).
+# macOS lets only the app that saved a Keychain item read it back; a fixed identity makes every
+# new build count as that same app, so the saved Plex sign-in survives updates.
+# Without it, fall back to an ad-hoc signature: the app runs, but each build may have to sign in again.
+IDENTITY="Pillowcast Local Signing"
+if security find-certificate -c "$IDENTITY" >/dev/null 2>&1; then
+    codesign --force --sign "$IDENTITY" --timestamp=none "$APP" >/dev/null 2>&1
+else
+    echo "No \"$IDENTITY\" certificate: signing ad hoc (run scripts/make-signing-identity.sh once to keep sign-ins across builds)."
+    codesign --force --sign - --timestamp=none "$APP" >/dev/null
+fi
 echo "Built $(pwd)/$APP"

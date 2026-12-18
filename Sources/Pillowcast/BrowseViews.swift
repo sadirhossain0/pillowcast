@@ -8,22 +8,19 @@ struct RootView: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Group {
+        ZStack {
             switch app.phase {
-            case .starting:
-                StatusView(message: nil)
             case .signedOut, .awaitingApproval:
-                SignInView()
-            case .loading(let message):
-                StatusView(message: message)
-            case .choosingServer:
-                ServerPickerView()
+                SignInView().transition(.opacity)
             case .ready:
-                BrowserView()
+                BrowserView().transition(.opacity.combined(with: .scale(scale: 1.02)))
             case .failed(let message):
-                FailureView(message: message)
+                FailureView(message: message).transition(.opacity)
+            case .starting, .loading:
+                StatusView(message: loadingMessage).transition(.opacity)
             }
         }
+        .animation(.easeInOut(duration: 0.4), value: screen)
         .task {
             // A test launch (`--play-url`) only plays that URL and stays signed out,
             // so it never reads the saved Plex sign-in. SwiftUI may run this task more than once.
@@ -40,6 +37,20 @@ struct RootView: View {
         }
     }
 
+    /// Which screen is showing. A new loading message isn't a new screen.
+    private var screen: Int {
+        switch app.phase {
+        case .starting, .loading: 0
+        case .signedOut, .awaitingApproval: 1
+        case .ready: 2
+        case .failed: 3
+        }
+    }
+
+    private var loadingMessage: String? {
+        if case .loading(let message) = app.phase { message } else { nil }
+    }
+
     /// `Pillowcast --play-url <url>` opens the player on any URL, without Plex. Handy for testing.
     private static let testURL: URL? = {
         let args = CommandLine.arguments
@@ -53,12 +64,18 @@ struct StatusView: View {
     let message: String?
 
     var body: some View {
-        VStack(spacing: 16) {
-            AppMark(size: 72)
-            ProgressView().controlSize(.small)
-            if let message {
-                Text(message).foregroundStyle(.secondary)
+        VStack(spacing: 24) {
+            AppMark(size: 84, floats: true)
+            VStack(spacing: 12) {
+                ProgressView().controlSize(.small)
+                if let message {
+                    Text(message)
+                        .foregroundStyle(.secondary)
+                        .id(message)
+                        .transition(.opacity.combined(with: .offset(y: 6)))
+                }
             }
+            .animation(.easeInOut(duration: 0.3), value: message)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(NightBackdrop())
@@ -68,58 +85,106 @@ struct StatusView: View {
 struct SignInView: View {
     @Environment(AppModel.self) private var app
 
-    var body: some View {
-        VStack(spacing: 26) {
-            AppMark(size: 104)
+    private var approvalURL: URL? {
+        if case .awaitingApproval(let url) = app.phase { url } else { nil }
+    }
 
-            VStack(spacing: 8) {
+    var body: some View {
+        VStack(spacing: 28) {
+            AppMark(size: 112, floats: true).reveal()
+
+            VStack(spacing: 10) {
                 Text("Pillowcast")
-                    .font(.system(size: 38, weight: .bold, design: .rounded))
-                Text("Your Plex library on the Mac, with a sleep timer\nand picture in picture.")
+                    .font(.system(size: 46, weight: .bold, design: .rounded))
+                    .foregroundStyle(LinearGradient(colors: [.white, Theme.accent], startPoint: .top, endPoint: .bottom))
+                Text("Your Plex library on the Mac, made for falling asleep to.")
                     .font(.title3)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
             }
+            .reveal(delay: 0.08)
 
-            if case .awaitingApproval(let url) = app.phase {
-                VStack(spacing: 14) {
-                    ProgressView().controlSize(.small)
-                    Text("Finish signing in in your browser")
-                        .font(.headline)
-                    Text("Pillowcast carries on by itself once you allow it on plex.tv.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    HStack(spacing: 10) {
-                        Button("Open the Sign-In Page Again") { NSWorkspace.shared.open(url) }
-                        Button("Cancel") { app.cancelSignIn() }
-                    }
-                    .padding(.top, 2)
-                }
-                .padding(22)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            } else {
-                VStack(spacing: 12) {
-                    Button {
-                        app.signIn()
-                    } label: {
-                        Text("Sign In with Plex")
-                            .font(.headline)
-                            .frame(minWidth: 220)
-                            .padding(.vertical, 4)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .keyboardShortcut(.defaultAction)
+            HStack(spacing: 8) {
+                FeatureChip(symbol: "moon.zzz.fill", title: "Sleep timer")
+                FeatureChip(symbol: "pip.fill", title: "Picture in Picture")
+                FeatureChip(symbol: "forward.fill", title: "Skip intros")
+                FeatureChip(symbol: "server.rack", title: "All your servers")
+            }
+            .reveal(delay: 0.16)
 
-                    Text("You sign in on plex.tv in your browser. Pillowcast never sees your password.")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+            ZStack {
+                if let url = approvalURL {
+                    waiting(url)
+                        .transition(.asymmetric(
+                            insertion: .scale(scale: 0.94).combined(with: .opacity),
+                            removal: .opacity
+                        ))
+                } else {
+                    signInButton.transition(.opacity)
                 }
             }
+            .animation(Theme.spring, value: approvalURL)
+            .reveal(delay: 0.24)
         }
         .padding(48)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(NightBackdrop())
+    }
+
+    private var signInButton: some View {
+        VStack(spacing: 14) {
+            Button { app.signIn() } label: {
+                Label("Sign In with Plex", systemImage: "person.crop.circle.fill")
+                    .font(.headline)
+                    .frame(minWidth: 220)
+                    .padding(.vertical, 2)
+            }
+            .buttonStyle(PillButtonStyle(prominent: true))
+            .keyboardShortcut(.defaultAction)
+
+            Text("You sign in on plex.tv in your browser. Pillowcast never sees your password,\nand remembers you after that.")
+                .font(.caption)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.tertiary)
+        }
+    }
+
+    private func waiting(_ url: URL) -> some View {
+        VStack(spacing: 14) {
+            ProgressView().controlSize(.small)
+            Text("Finish signing in in your browser")
+                .font(.headline)
+            Text("Pillowcast carries on by itself once you allow it on plex.tv.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Button("Open the Sign-In Page Again") { NSWorkspace.shared.open(url) }
+                    .buttonStyle(PillButtonStyle())
+                Button("Cancel") { app.cancelSignIn() }
+                    .buttonStyle(PillButtonStyle())
+            }
+            .padding(.top, 2)
+        }
+        .padding(24)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.1)))
+    }
+}
+
+private struct FeatureChip: View {
+    let symbol: String
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol).foregroundStyle(Theme.accent)
+            Text(title)
+        }
+        .font(.caption.weight(.semibold))
+        .padding(.horizontal, 11)
+        .padding(.vertical, 6)
+        .background(.white.opacity(0.07), in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.1)))
     }
 }
 
@@ -128,101 +193,36 @@ struct FailureView: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 18) {
             Image(systemName: "wifi.exclamationmark")
-                .font(.system(size: 40))
-                .foregroundStyle(Theme.accent)
-            Text("Something went wrong")
-                .font(.title2.weight(.semibold))
-            Text(message)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 440)
+                .font(.system(size: 44, weight: .medium))
+                .foregroundStyle(Theme.accentGradient)
+                .symbolEffect(.pulse, options: .repeating.speed(0.5))
+                .reveal()
+            VStack(spacing: 8) {
+                Text("Something went wrong")
+                    .font(.title2.weight(.semibold))
+                Text(message)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 460)
+            }
+            .reveal(delay: 0.06)
             HStack(spacing: 10) {
-                Button("Try Again") { Task { await app.retry() } }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-                if !app.servers.isEmpty {
-                    Button("Choose Another Server") { app.chooseServer() }
+                Button { Task { await app.retry() } } label: {
+                    Label("Try Again", systemImage: "arrow.clockwise")
                 }
+                .buttonStyle(PillButtonStyle(prominent: true))
+                .keyboardShortcut(.defaultAction)
                 Button("Sign Out") { app.signOut() }
+                    .buttonStyle(PillButtonStyle())
             }
-            .controlSize(.large)
             .padding(.top, 6)
+            .reveal(delay: 0.12)
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(NightBackdrop())
-    }
-}
-
-struct ServerPickerView: View {
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        VStack(spacing: 22) {
-            VStack(spacing: 6) {
-                Text("Choose a Server")
-                    .font(.largeTitle.weight(.bold))
-                if let user = app.user {
-                    Text("Signed in as \(user.displayName)").foregroundStyle(.secondary)
-                }
-            }
-
-            ScrollView {
-                VStack(spacing: 10) {
-                    ForEach(app.servers) { server in
-                        ServerRow(server: server)
-                    }
-                }
-                .padding(4)
-            }
-            .frame(maxWidth: 460, maxHeight: 380)
-            .fixedSize(horizontal: false, vertical: true)
-
-            Button("Sign Out") { app.signOut() }
-                .buttonStyle(.link)
-        }
-        .padding(40)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(NightBackdrop())
-    }
-}
-
-private struct ServerRow: View {
-    let server: PlexResource
-    @Environment(AppModel.self) private var app
-    @ViewState private var hovering = false
-
-    var body: some View {
-        Button {
-            Task { await app.connect(to: server) }
-        } label: {
-            HStack(spacing: 14) {
-                Image(systemName: "server.rack")
-                    .font(.title2)
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 36)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(server.name).font(.headline)
-                    Text(server.owned ? "Your server" : "Shared with you")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Circle()
-                    .fill(server.presence ? Color.green : Color.gray)
-                    .frame(width: 8, height: 8)
-                    .help(server.presence ? "Online" : "Last seen offline")
-                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity)
-            .background(Color.white.opacity(hovering ? 0.1 : 0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
     }
 }
 
@@ -231,6 +231,8 @@ private struct ServerRow: View {
 enum SidebarItem: Hashable {
     case home
     case library(PlexLibrary)
+    /// A server's playlists, by the server's machine identifier.
+    case playlists(String)
 }
 
 struct BrowserView: View {
@@ -239,34 +241,39 @@ struct BrowserView: View {
     @ViewState private var path = NavigationPath()
     @ViewState private var searchText = ""
 
-    private var isSearching: Bool { searchText.trimmingCharacters(in: .whitespaces).count >= 2 }
+    private var query: String { searchText.trimmingCharacters(in: .whitespaces) }
+    private var isSearching: Bool { query.count >= 2 }
 
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
                 Label("Home", systemImage: "house").tag(SidebarItem.home)
-                Section("Libraries") {
-                    ForEach(app.libraries) { library in
-                        Label(library.title, systemImage: library.type == "movie" ? "film" : "tv")
-                            .tag(SidebarItem.library(library))
+                ForEach(app.servers) { server in
+                    Section {
+                        serverRows(server)
+                    } header: {
+                        serverHeader(server)
                     }
                 }
             }
-            .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 300)
+            .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
             .safeAreaInset(edge: .bottom) { AccountFooter() }
         } detail: {
             NavigationStack(path: $path) {
-                Group {
+                ZStack {
                     if isSearching {
-                        SearchResultsView(query: searchText.trimmingCharacters(in: .whitespaces))
+                        SearchResultsView(query: query)
+                            .transition(.opacity)
                     } else {
-                        switch selection ?? .home {
-                        case .home: HomeView()
-                        case .library(let library): LibraryView(library: library).id(library.key)
-                        }
+                        page(selection ?? .home)
+                            .id(selection)
+                            .transition(.opacity.combined(with: .offset(y: 10)))
                     }
                 }
-                .navigationDestination(for: PlexItem.self) { ItemDetailView(item: $0) }
+                .animation(.easeInOut(duration: 0.25), value: selection)
+                .animation(.easeInOut(duration: 0.2), value: isSearching)
+                .navigationDestination(for: PlexItem.self) { ItemPage(item: $0) }
+                .navigationDestination(for: ActorRoute.self) { ActorView(route: $0) }
             }
             .background(Theme.background)
         }
@@ -278,9 +285,66 @@ struct BrowserView: View {
         .onChange(of: isSearching) { path = NavigationPath() }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button { app.refresh() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                    .help("Refresh (⌘R)")
+                Button { app.refresh() } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                        .symbolEffect(.rotate, value: app.refreshID)
+                }
+                .help("Refresh (⌘R)")
             }
+        }
+    }
+
+    @ViewBuilder
+    private func page(_ item: SidebarItem) -> some View {
+        switch item {
+        case .home: HomeView()
+        case .library(let library): LibraryView(library: library)
+        case .playlists(let serverID): PlaylistsView(serverID: serverID)
+        }
+    }
+
+    @ViewBuilder
+    private func serverRows(_ server: ServerState) -> some View {
+        if server.isOnline {
+            ForEach(server.libraries) { library in
+                Label(library.title, systemImage: library.type == "movie" ? "film" : "tv")
+                    .tag(SidebarItem.library(library))
+            }
+            Label("Playlists", systemImage: "list.and.film")
+                .tag(SidebarItem.playlists(server.id))
+        } else if server.isConnecting {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.mini)
+                Text("Connecting…").foregroundStyle(.secondary)
+            }
+        } else {
+            Button {
+                Task { await app.reconnect(server.id) }
+            } label: {
+                Label("Offline — Try Again", systemImage: "arrow.clockwise")
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help(server.error ?? "This server didn't answer.")
+        }
+    }
+
+    private func serverHeader(_ server: ServerState) -> some View {
+        HStack(spacing: 6) {
+            Text(server.name).lineLimit(1)
+            if !server.resource.owned {
+                Text("SHARED")
+                    .font(.system(size: 8, weight: .heavy))
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(.white.opacity(0.1), in: Capsule())
+            }
+            Spacer(minLength: 4)
+            Circle()
+                .fill(server.isOnline ? Color.green : (server.isConnecting ? Color.orange : Color.gray))
+                .frame(width: 7, height: 7)
+                .shadow(color: server.isOnline ? .green.opacity(0.7) : .clear, radius: 3)
+                .help(server.isOnline ? "Connected" : (server.isConnecting ? "Connecting" : "Offline"))
         }
     }
 }
@@ -289,6 +353,21 @@ private struct AccountFooter: View {
     @Environment(AppModel.self) private var app
     @ViewState private var pinProfile: PlexHomeUser?
     @ViewState private var switchError: String?
+    @ViewState private var hovering = false
+
+    private var name: String { app.activeProfile?.title ?? app.user?.displayName ?? "Signed in" }
+
+    private var serverSummary: String {
+        let online = app.servers.filter(\.isOnline).count
+        switch app.servers.count {
+        case 0: return "No servers"
+        case 1: return app.servers[0].name
+        default:
+            return online == app.servers.count ? "\(online) servers" : "\(online) of \(app.servers.count) servers online"
+        }
+    }
+
+    private var offline: [ServerState] { app.servers.filter { !$0.isOnline && !$0.isConnecting } }
 
     var body: some View {
         Menu {
@@ -316,42 +395,51 @@ private struct AccountFooter: View {
                     }
                 }
             }
-            if app.servers.count > 1 {
-                Section("Switch Server") {
-                    ForEach(app.servers) { server in
-                        Button(server.name) { Task { await app.connect(to: server) } }
-                            .disabled(server.clientIdentifier == app.server?.machineID)
+            if !offline.isEmpty {
+                Section("Offline Servers") {
+                    ForEach(offline) { server in
+                        Button("Reconnect to \(server.name)") { Task { await app.reconnect(server.id) } }
                     }
                 }
             }
+            Divider()
             Button("Sign Out") { app.signOut() }
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: "server.rack")
-                    .foregroundStyle(Theme.accent)
+                Text(String(name.prefix(1)).uppercased())
+                    .font(.callout.weight(.bold))
+                    .foregroundStyle(.black)
+                    .frame(width: 30, height: 30)
+                    .background(Theme.accentGradient, in: Circle())
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(app.server?.name ?? "Not connected")
-                        .font(.callout.weight(.medium))
+                    Text(name)
+                        .font(.callout.weight(.semibold))
                         .lineLimit(1)
-                    if let user = app.user {
-                        Text(user.displayName)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
+                    Text(serverSummary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .contentTransition(.numericText())
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             }
+            .padding(8)
+            .background(
+                Color.white.opacity(hovering ? 0.09 : 0.04),
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            )
             .contentShape(Rectangle())
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.15), value: hovering)
+        .animation(.snappy, value: serverSummary)
+        .padding(10)
         .sheet(item: $pinProfile) { profile in
             ProfilePINSheet(profile: profile)
         }
@@ -374,12 +462,14 @@ private struct ProfilePINSheet: View {
     @ViewState private var pin = ""
     @ViewState private var error: String?
     @ViewState private var working = false
+    @ViewState private var shakes = 0
 
     var body: some View {
         VStack(spacing: 16) {
             Image(systemName: "lock.fill")
                 .font(.system(size: 26))
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(Theme.accentGradient)
+                .symbolEffect(.bounce, value: shakes)
             Text("Enter the PIN for \(profile.title)")
                 .font(.title3.weight(.semibold))
             SecureField("PIN", text: $pin)
@@ -391,6 +481,7 @@ private struct ProfilePINSheet: View {
                 Text(error)
                     .font(.callout)
                     .foregroundStyle(.red)
+                    .transition(.opacity)
             }
             HStack {
                 Button("Cancel", role: .cancel) { dismiss() }
@@ -402,6 +493,7 @@ private struct ProfilePINSheet: View {
         }
         .padding(28)
         .frame(width: 320)
+        .animation(.easeOut(duration: 0.2), value: error)
     }
 
     private func submit() {
@@ -414,601 +506,11 @@ private struct ProfilePINSheet: View {
                 dismiss()
             } catch {
                 self.error = error.localizedDescription
+                shakes += 1
                 pin = ""
             }
             working = false
         }
-    }
-}
-
-// MARK: - Home
-
-struct HomeView: View {
-    @Environment(AppModel.self) private var app
-    @ViewState private var hubs: [PlexHub] = []
-    @ViewState private var loading = true
-    @ViewState private var error: String?
-
-    var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 34) {
-                ForEach(hubs) { hub in
-                    HubRow(hub: hub)
-                }
-            }
-            .padding(.vertical, 26)
-        }
-        .overlay {
-            if hubs.isEmpty {
-                if loading {
-                    ProgressView()
-                } else {
-                    ContentUnavailableView(
-                        "Nothing Here Yet",
-                        systemImage: "moon.stars",
-                        description: Text(error ?? "Add movies or shows to your Plex libraries and they'll show up here.")
-                    )
-                }
-            }
-        }
-        .navigationTitle("Home")
-        .task(id: app.refreshID) { await load() }
-    }
-
-    private func load() async {
-        guard let server = app.server else { return }
-        do {
-            let video = Set(["movie", "show", "season", "episode"])
-            hubs = try await server.homeHubs().compactMap { hub in
-                let items = hub.items.filter { video.contains($0.type) }
-                return items.isEmpty ? nil : PlexHub(title: hub.title, identifier: hub.identifier, items: items)
-            }
-            error = nil
-        } catch {
-            self.error = error.localizedDescription
-        }
-        loading = false
-    }
-}
-
-struct HubRow: View {
-    let hub: PlexHub
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(hub.title)
-                .font(.title2.weight(.semibold))
-                .padding(.horizontal, 30)
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: 20) {
-                    ForEach(hub.items) { item in
-                        if hub.isContinueWatching {
-                            ContinueCard(item: item).frame(width: 300)
-                        } else {
-                            NavigationLink(value: item) { PosterCard(item: item) }
-                                .buttonStyle(.plain)
-                                .frame(width: 150)
-                                .contextMenu { ItemContextMenu(item: item) }
-                        }
-                    }
-                }
-                .padding(.horizontal, 30)
-                .padding(.vertical, 8)
-            }
-        }
-    }
-}
-
-// MARK: - Library grid
-
-enum LibrarySort: String, CaseIterable, Identifiable {
-    case title = "titleSort"
-    case added = "addedAt:desc"
-    case released = "originallyAvailableAt:desc"
-    case rating = "audienceRating:desc"
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .title: "Title"
-        case .added: "Recently Added"
-        case .released: "Release Date"
-        case .rating: "Rating"
-        }
-    }
-}
-
-struct PosterGrid: View {
-    let items: [PlexItem]
-    var onReachEnd: (() -> Void)? = nil
-
-    var body: some View {
-        LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 150, maximum: 200), spacing: 24)],
-            alignment: .leading,
-            spacing: 30
-        ) {
-            ForEach(items) { item in
-                NavigationLink(value: item) { PosterCard(item: item) }
-                    .buttonStyle(.plain)
-                    .contextMenu { ItemContextMenu(item: item) }
-                    .onAppear {
-                        if item.id == items.last?.id { onReachEnd?() }
-                    }
-            }
-        }
-        .padding(30)
-    }
-}
-
-struct LibraryView: View {
-    let library: PlexLibrary
-    @Environment(AppModel.self) private var app
-    @AppStorage("librarySort") private var sortRaw = LibrarySort.title.rawValue
-    @AppStorage("libraryUnwatchedOnly") private var unwatchedOnly = false
-    @ViewState private var items: [PlexItem] = []
-    @ViewState private var total = 0
-    @ViewState private var loading = false
-    @ViewState private var error: String?
-    @ViewState private var generation = 0
-
-    private static let pageSize = 120
-
-    var body: some View {
-        ScrollView {
-            PosterGrid(items: items) { Task { await loadMore() } }
-            if loading, !items.isEmpty {
-                ProgressView().padding(.bottom, 30)
-            }
-        }
-        .overlay {
-            if items.isEmpty {
-                if loading {
-                    ProgressView()
-                } else {
-                    ContentUnavailableView(
-                        unwatchedOnly ? "All Caught Up" : "Empty Library",
-                        systemImage: unwatchedOnly ? "checkmark.circle" : "film.stack",
-                        description: Text(error ?? (unwatchedOnly ? "Everything here has been watched." : "This library has no items yet."))
-                    )
-                }
-            }
-        }
-        .navigationTitle(library.title)
-        .navigationSubtitle(total > 0 ? "\(total) \(library.type == "movie" ? "movies" : "shows")" : "")
-        .toolbar {
-            ToolbarItem {
-                Menu {
-                    Picker("Sort By", selection: $sortRaw) {
-                        ForEach(LibrarySort.allCases) { Text($0.title).tag($0.rawValue) }
-                    }
-                    .pickerStyle(.inline)
-                    Divider()
-                    Toggle("Unwatched Only", isOn: $unwatchedOnly)
-                } label: {
-                    Label("Sort and Filter", systemImage: "line.3.horizontal.decrease.circle")
-                }
-                .help("Sort and filter")
-            }
-        }
-        .task(id: "\(library.key)|\(sortRaw)|\(unwatchedOnly)") { await reload() }
-    }
-
-    private func reload() async {
-        generation += 1
-        items = []
-        total = 0
-        error = nil
-        await loadPage(start: 0, generation: generation)
-    }
-
-    private func loadMore() async {
-        guard !loading, items.count < total else { return }
-        await loadPage(start: items.count, generation: generation)
-    }
-
-    private func loadPage(start: Int, generation token: Int) async {
-        guard let server = app.server else { return }
-        loading = true
-        defer { loading = false }
-        do {
-            let page = try await server.libraryItems(
-                section: library.key, sort: sortRaw, unwatchedOnly: unwatchedOnly,
-                start: start, size: Self.pageSize
-            )
-            guard token == generation else { return }
-            let known = Set(items.map(\.ratingKey))
-            items += page.items.filter { !known.contains($0.ratingKey) }
-            total = page.total
-        } catch {
-            if token == generation { self.error = error.localizedDescription }
-        }
-    }
-}
-
-struct SearchResultsView: View {
-    let query: String
-    @Environment(AppModel.self) private var app
-    @ViewState private var results: [PlexItem] = []
-    @ViewState private var loading = false
-
-    var body: some View {
-        ScrollView {
-            PosterGrid(items: results)
-        }
-        .overlay {
-            if results.isEmpty {
-                if loading {
-                    ProgressView()
-                } else {
-                    ContentUnavailableView.search(text: query)
-                }
-            }
-        }
-        .navigationTitle("Search")
-        .task(id: query) {
-            // Wait for a pause in typing before asking the server.
-            try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled, let server = app.server else { return }
-            loading = true
-            let found = (try? await server.search(query)) ?? []
-            guard !Task.isCancelled else { return }
-            results = found
-            loading = false
-        }
-    }
-}
-
-// MARK: - Detail
-
-struct ItemDetailView: View {
-    let item: PlexItem
-    @Environment(AppModel.self) private var app
-    @Environment(\.openWindow) private var openWindow
-    @ViewState private var full: PlexItem?
-    @ViewState private var nextEpisode: PlexItem?
-
-    private var shown: PlexItem { full ?? item }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                hero
-                if let summary = shown.summary, !summary.isEmpty {
-                    Text(summary)
-                        .font(.body)
-                        .lineSpacing(3)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: 760, alignment: .leading)
-                        .padding(.horizontal, 36)
-                }
-                credits
-                if shown.type == "show" {
-                    SeasonsSection(show: shown)
-                } else if shown.type == "season" {
-                    EpisodeList(parentKey: shown.ratingKey)
-                }
-            }
-            .padding(.bottom, 44)
-        }
-        .background(Theme.background)
-        .navigationTitle(shown.cardTitle)
-        .task(id: "\(item.ratingKey)|\(app.refreshID)") { await load() }
-    }
-
-    private func load() async {
-        guard let server = app.server else { return }
-        if let detailed = try? await server.metadata(item.ratingKey) { full = detailed }
-        if shown.isContainer { nextEpisode = await app.episodeToPlay(in: shown) }
-    }
-
-    // MARK: Hero
-
-    private var hero: some View {
-        ZStack(alignment: .bottomLeading) {
-            Color.clear
-                .frame(height: 470)
-                .overlay { RemoteImage(url: app.server?.imageURL(shown.backdropPath, width: 1920, height: 1080)) }
-                .clipped()
-                .overlay(
-                    LinearGradient(
-                        colors: [Theme.background.opacity(0.15), Theme.background.opacity(0.75), Theme.background],
-                        startPoint: .top, endPoint: .bottom
-                    )
-                )
-                .overlay(
-                    LinearGradient(colors: [Theme.background.opacity(0.85), .clear], startPoint: .leading, endPoint: .trailing)
-                )
-
-            HStack(alignment: .bottom, spacing: 28) {
-                artwork
-                VStack(alignment: .leading, spacing: 10) {
-                    if let eyebrow {
-                        Text(eyebrow)
-                            .font(.headline)
-                            .foregroundStyle(Theme.accent)
-                    }
-                    Text(shown.title)
-                        .font(.system(size: 34, weight: .bold))
-                        .lineLimit(2)
-                    if !metaLine.isEmpty {
-                        Text(metaLine).foregroundStyle(.secondary)
-                    }
-                    if !shown.genres.isEmpty {
-                        Text(shown.genres.prefix(4).joined(separator: " · "))
-                            .font(.callout)
-                            .foregroundStyle(.tertiary)
-                    }
-                    actions.padding(.top, 8)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 36)
-        }
-    }
-
-    @ViewBuilder
-    private var artwork: some View {
-        if shown.type == "episode" {
-            Color.clear
-                .frame(width: 320, height: 180)
-                .overlay { RemoteImage(url: app.server?.imageURL(shown.landscapePath, width: 640, height: 360)) }
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .shadow(color: .black.opacity(0.5), radius: 16, y: 8)
-        } else {
-            Color.clear
-                .frame(width: 200, height: 300)
-                .overlay { RemoteImage(url: app.server?.imageURL(shown.posterPath, width: 400, height: 600)) }
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .shadow(color: .black.opacity(0.5), radius: 16, y: 8)
-        }
-    }
-
-    private var eyebrow: String? {
-        switch shown.type {
-        case "episode": [shown.grandparentTitle, shown.episodeCode].compactMap { $0 }.joined(separator: " · ")
-        case "season": shown.parentTitle
-        default: nil
-        }
-    }
-
-    private var metaLine: String {
-        var parts: [String] = []
-        if shown.type == "episode", let aired = shown.airDateText {
-            parts.append(aired)
-        } else if let year = shown.year {
-            parts.append(String(year))
-        }
-        if let rating = shown.contentRating { parts.append(rating) }
-        if shown.type == "show", let seasons = shown.childCount {
-            parts.append("\(seasons) season\(seasons == 1 ? "" : "s")")
-        }
-        if shown.isPlayable, let length = shown.durationText { parts.append(length) }
-        if let score = shown.audienceRating ?? shown.rating { parts.append(String(format: "★ %.1f", score)) }
-        if let resolution = shown.media.first?.videoResolution {
-            parts.append(resolution.lowercased() == "4k" ? "4K" : resolution.uppercased().hasSuffix("P") ? resolution : resolution + "p")
-        }
-        return parts.joined(separator: "  ·  ")
-    }
-
-    // MARK: Actions
-
-    @ViewBuilder
-    private var actions: some View {
-        let launcher = PlayLauncher(app: app, openWindow: openWindow)
-        HStack(spacing: 10) {
-            if shown.isPlayable {
-                Button {
-                    launcher.play(shown)
-                } label: {
-                    Label(shown.progress != nil ? "Resume" : "Play", systemImage: "play.fill")
-                        .frame(minWidth: 90)
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-
-                if shown.progress != nil {
-                    Button { launcher.play(shown, resume: false) } label: {
-                        Label("From Beginning", systemImage: "arrow.counterclockwise")
-                    }
-                }
-            } else if let episode = nextEpisode {
-                Button {
-                    launcher.play(episode)
-                } label: {
-                    Label(
-                        "\(episode.progress != nil ? "Resume" : "Play") \(episode.episodeCode ?? "")",
-                        systemImage: "play.fill"
-                    )
-                    .frame(minWidth: 90)
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-            }
-
-            Button {
-                Task { await app.setWatched(shown, !shown.isWatched) }
-            } label: {
-                Label(shown.isWatched ? "Watched" : "Mark Watched",
-                      systemImage: shown.isWatched ? "checkmark.circle.fill" : "checkmark.circle")
-            }
-            .help(shown.isWatched ? "Mark as unwatched" : "Mark as watched")
-
-            if shown.type == "episode", let remaining = shown.remainingText {
-                Text(remaining)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, 4)
-            }
-        }
-        .controlSize(.large)
-    }
-
-    @ViewBuilder
-    private var credits: some View {
-        let directors = shown.directors.prefix(3)
-        let cast = shown.cast.prefix(6)
-        if !directors.isEmpty || !cast.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                if !directors.isEmpty {
-                    Text("Directed by ").foregroundStyle(.tertiary) + Text(directors.joined(separator: ", "))
-                }
-                if !cast.isEmpty {
-                    Text("Starring ").foregroundStyle(.tertiary) + Text(cast.joined(separator: ", "))
-                }
-            }
-            .font(.callout)
-            .frame(maxWidth: 760, alignment: .leading)
-            .padding(.horizontal, 36)
-        }
-    }
-}
-
-// MARK: - Seasons and episodes
-
-struct SeasonsSection: View {
-    let show: PlexItem
-    @Environment(AppModel.self) private var app
-    @ViewState private var seasons: [PlexItem] = []
-    @ViewState private var selected: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if seasons.count > 1 {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(seasons) { season in
-                            SeasonChip(season: season, isSelected: season.ratingKey == selected) {
-                                selected = season.ratingKey
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 36)
-                }
-            } else if let only = seasons.first {
-                Text(only.title)
-                    .font(.title3.weight(.semibold))
-                    .padding(.horizontal, 36)
-            }
-
-            if let selected {
-                EpisodeList(parentKey: selected).id(selected)
-            }
-        }
-        .task(id: "\(show.ratingKey)|\(app.refreshID)") {
-            guard let server = app.server else { return }
-            seasons = (try? await server.children(show.ratingKey)) ?? seasons
-            if selected == nil || !seasons.contains(where: { $0.ratingKey == selected }) {
-                selected = (seasons.first { $0.unwatchedCount != nil && ($0.index ?? 0) > 0 } ?? seasons.first)?.ratingKey
-            }
-        }
-    }
-}
-
-private struct SeasonChip: View {
-    let season: PlexItem
-    let isSelected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Text(season.title)
-                if season.isWatched {
-                    Image(systemName: "checkmark").font(.caption2.weight(.bold))
-                }
-            }
-            .font(.callout.weight(.medium))
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
-            .foregroundStyle(isSelected ? Color.black : Color.primary)
-            .background(isSelected ? Theme.accent : Color.white.opacity(0.08), in: Capsule())
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-struct EpisodeList: View {
-    let parentKey: String
-    @Environment(AppModel.self) private var app
-    @ViewState private var episodes: [PlexItem] = []
-
-    var body: some View {
-        LazyVStack(alignment: .leading, spacing: 2) {
-            ForEach(episodes) { episode in
-                EpisodeRow(episode: episode)
-            }
-        }
-        .padding(.horizontal, 24)
-        .task(id: "\(parentKey)|\(app.refreshID)") {
-            guard let server = app.server else { return }
-            episodes = (try? await server.children(parentKey)) ?? episodes
-        }
-    }
-}
-
-struct EpisodeRow: View {
-    let episode: PlexItem
-    @Environment(AppModel.self) private var app
-    @Environment(\.openWindow) private var openWindow
-    @ViewState private var hovering = false
-
-    private var details: String {
-        [episode.durationText, episode.airDateText, episode.remainingText]
-            .compactMap { $0 }.joined(separator: "  ·  ")
-    }
-
-    var body: some View {
-        Button {
-            PlayLauncher(app: app, openWindow: openWindow).play(episode)
-        } label: {
-            HStack(alignment: .top, spacing: 18) {
-                Color.clear
-                    .frame(width: 224, height: 126)
-                    .overlay { RemoteImage(url: app.server?.imageURL(episode.thumb, width: 448, height: 252)) }
-                    .overlay(alignment: .bottom) {
-                        if let progress = episode.progress { ProgressStrip(value: progress) }
-                    }
-                    .overlay {
-                        Image(systemName: "play.circle.fill")
-                            .font(.system(size: 40))
-                            .symbolRenderingMode(.palette)
-                            .foregroundStyle(.black, .white.opacity(0.92))
-                            .shadow(radius: 6)
-                            .opacity(hovering ? 1 : 0)
-                    }
-                    .overlay(alignment: .topTrailing) { ItemBadge(item: episode) }
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("\(episode.index.map { "\($0). " } ?? "")\(episode.title)")
-                        .font(.headline)
-                        .lineLimit(2)
-                    if !details.isEmpty {
-                        Text(details)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    if let summary = episode.summary, !summary.isEmpty {
-                        Text(summary)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(3)
-                    }
-                }
-                .padding(.top, 2)
-                Spacer(minLength: 0)
-            }
-            .padding(12)
-            .background(Color.white.opacity(hovering ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .contextMenu { ItemContextMenu(item: episode) }
     }
 }
 
@@ -1046,12 +548,26 @@ struct SettingsView: View {
                     ForEach(SleepTimer.EndAction.allCases) { Text($0.title).tag($0.rawValue) }
                 }
             }
-            Section("Account") {
+            Section {
                 LabeledContent("Signed in as", value: app.user?.displayName ?? "Not signed in")
-                LabeledContent("Server", value: app.server?.name ?? "Not connected")
-                if app.server != nil || app.user != nil {
+                if app.profiles.count > 1, let profile = app.activeProfile {
+                    LabeledContent("Profile", value: profile.title)
+                }
+                ForEach(app.servers) { server in
+                    LabeledContent(
+                        server.name,
+                        value: server.isOnline ? "Connected" : (server.isConnecting ? "Connecting…" : "Offline")
+                    )
+                }
+                if app.user != nil || !app.servers.isEmpty {
                     Button("Sign Out", role: .destructive) { app.signOut() }
                 }
+            } header: {
+                Text("Account")
+            } footer: {
+                Text("Your sign-in is kept in your Mac's keychain, so Pillowcast remembers you.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

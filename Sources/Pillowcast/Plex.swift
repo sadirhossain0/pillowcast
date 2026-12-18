@@ -1,6 +1,10 @@
 import Foundation
+import os
 import Security
 import SystemConfiguration
+
+/// Sign-in and Keychain events, readable later with `log show --predicate 'subsystem == "app.pillowcast.player"'`.
+let authLog = Logger(subsystem: "app.pillowcast.player", category: "auth")
 
 // MARK: - Client identity
 
@@ -316,8 +320,10 @@ struct PlexLibrary: Decodable, Identifiable, Hashable, Sendable {
     let key: String
     let title: String
     let type: String
+    /// The server this library lives on (its machine identifier), filled in after loading.
+    var serverID = ""
 
-    var id: String { key }
+    var id: String { serverID + "/" + key }
 
     enum CodingKeys: String, CodingKey { case key, title, type }
 
@@ -366,10 +372,14 @@ struct PlexPart: Decodable, Hashable, Sendable {
     let key: String?
     let container: String?
     let duration: Int?
+    /// "sd" when the server has made timeline preview thumbnails for this file.
+    let indexes: String?
     let streams: [PlexStream]
 
+    var hasPreviewThumbnails: Bool { indexes?.contains("sd") == true }
+
     enum CodingKeys: String, CodingKey {
-        case id, key, container, duration
+        case id, key, container, duration, indexes
         case streams = "Stream"
     }
 
@@ -379,6 +389,7 @@ struct PlexPart: Decodable, Hashable, Sendable {
         key = c.string(.key)
         container = c.string(.container)
         duration = c.int(.duration)
+        indexes = c.string(.indexes)
         streams = c.list(.streams)
     }
 }
@@ -435,6 +446,27 @@ struct PlexMarker: Decodable, Identifiable, Hashable, Sendable {
     }
 }
 
+/// An actor and the character they play, with their photo.
+struct PlexRole: Decodable, Identifiable, Hashable, Sendable {
+    /// Plex's tag id: filters a library to this actor's titles.
+    let tagID: Int?
+    let name: String
+    let character: String?
+    let thumb: String?
+
+    var id: String { "\(tagID ?? 0)-\(name)" }
+
+    enum CodingKeys: String, CodingKey { case id, tag, role, thumb }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tagID = c.int(.id)
+        name = c.string(.tag) ?? ""
+        character = c.string(.role)
+        thumb = c.string(.thumb)
+    }
+}
+
 private struct PlexTag: Decodable {
     let tag: String
     enum CodingKeys: String, CodingKey { case tag }
@@ -474,18 +506,33 @@ struct PlexItem: Decodable, Identifiable, Hashable, Sendable {
     let originallyAvailableAt: String?
     let genres: [String]
     let directors: [String]
-    let cast: [String]
+    let writers: [String]
+    let roles: [PlexRole]
     let media: [PlexMedia]
     let markers: [PlexMarker]
+    /// For extras: "trailer", "behindTheScenes", "deletedScene", …
+    let subtype: String?
+    let extraType: Int?
+    /// A playlist's mosaic of its items' posters.
+    let composite: String?
+    let tagline: String?
+    let studio: String?
+    let addedAt: Int?
+    let lastViewedAt: Int?
+    /// The server this item lives on (its machine identifier), filled in after loading.
+    var serverID = ""
 
-    var id: String { ratingKey }
+    /// Unique across servers: two servers can use the same ratingKey.
+    var id: String { serverID + "/" + ratingKey }
+    var cast: [String] { roles.map(\.name) }
 
     enum CodingKeys: String, CodingKey {
         case ratingKey, key, type, title, summary, year, thumb, art, parentThumb, grandparentThumb
         case grandparentArt, parentTitle, grandparentTitle, parentRatingKey, grandparentRatingKey
         case index, parentIndex, duration, viewOffset, viewCount, leafCount, viewedLeafCount
         case childCount, contentRating, audienceRating, rating, originallyAvailableAt
-        case genre = "Genre", director = "Director", role = "Role", media = "Media", marker = "Marker"
+        case subtype, extraType, composite, tagline, studio, addedAt, lastViewedAt
+        case genre = "Genre", director = "Director", writer = "Writer", role = "Role", media = "Media", marker = "Marker"
     }
 
     init(from decoder: Decoder) throws {
@@ -519,7 +566,15 @@ struct PlexItem: Decodable, Identifiable, Hashable, Sendable {
         originallyAvailableAt = c.string(.originallyAvailableAt)
         genres = (c.list(.genre) as [PlexTag]).map(\.tag)
         directors = (c.list(.director) as [PlexTag]).map(\.tag)
-        cast = (c.list(.role) as [PlexTag]).map(\.tag)
+        writers = (c.list(.writer) as [PlexTag]).map(\.tag)
+        roles = (c.list(.role) as [PlexRole]).filter { !$0.name.isEmpty }
+        subtype = c.string(.subtype)
+        extraType = c.int(.extraType)
+        composite = c.string(.composite)
+        tagline = c.string(.tagline)
+        studio = c.string(.studio)
+        addedAt = c.int(.addedAt)
+        lastViewedAt = c.int(.lastViewedAt)
         media = c.list(.media)
         markers = (c.list(.marker) as [PlexMarker])
             .filter { ($0.isIntro || $0.isCredits) && $0.end > $0.start }
@@ -527,16 +582,47 @@ struct PlexItem: Decodable, Identifiable, Hashable, Sendable {
     }
 
     static func == (a: PlexItem, b: PlexItem) -> Bool {
-        a.ratingKey == b.ratingKey && a.viewOffset == b.viewOffset && a.viewCount == b.viewCount
-            && a.viewedLeafCount == b.viewedLeafCount
+        a.serverID == b.serverID && a.ratingKey == b.ratingKey && a.viewOffset == b.viewOffset
+            && a.viewCount == b.viewCount && a.viewedLeafCount == b.viewedLeafCount
     }
 
-    func hash(into hasher: inout Hasher) { hasher.combine(ratingKey) }
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(serverID)
+        hasher.combine(ratingKey)
+    }
 
     // MARK: Presentation helpers
 
     var isPlayable: Bool { ["movie", "episode", "clip"].contains(type) }
     var isContainer: Bool { type == "show" || type == "season" }
+    var isCollection: Bool { type == "collection" }
+    var isPlaylist: Bool { type == "playlist" }
+
+    /// What kind of extra this is: "Trailer", "Behind the Scenes", …
+    var extraLabel: String {
+        switch subtype ?? "" {
+        case "trailer": return "Trailer"
+        case "behindTheScenes": return "Behind the Scenes"
+        case "deletedScene": return "Deleted Scene"
+        case "featurette": return "Featurette"
+        case "interview": return "Interview"
+        case "sceneOrSample", "scene": return "Scene"
+        case "short": return "Short"
+        default: break
+        }
+        switch extraType ?? 0 {
+        case 1: return "Trailer"
+        case 2: return "Deleted Scene"
+        case 3: return "Interview"
+        case 5: return "Behind the Scenes"
+        case 6: return "Scene"
+        case 9: return "Featurette"
+        case 10: return "Short"
+        default: return "Extra"
+        }
+    }
+
+    var isTrailer: Bool { subtype == "trailer" || extraType == 1 }
 
     var isWatched: Bool {
         if isContainer { return (leafCount ?? 0) > 0 && viewedLeafCount == leafCount }
@@ -564,6 +650,7 @@ struct PlexItem: Decodable, Identifiable, Hashable, Sendable {
         switch type {
         case "episode": grandparentThumb ?? parentThumb ?? thumb
         case "season": thumb ?? parentThumb
+        case "playlist": composite ?? thumb
         default: thumb
         }
     }
@@ -587,6 +674,9 @@ struct PlexItem: Decodable, Identifiable, Hashable, Sendable {
         case "episode": [episodeCode, title].compactMap { $0 }.joined(separator: " — ")
         case "season": title
         case "show": leafCount.map { "\($0) episode\($0 == 1 ? "" : "s")" } ?? year.map(String.init) ?? ""
+        case "collection": childCount.map { "\($0) item\($0 == 1 ? "" : "s")" } ?? ""
+        case "playlist": leafCount.map { "\($0) item\($0 == 1 ? "" : "s")" } ?? ""
+        case "clip": extraLabel
         default: year.map(String.init) ?? ""
         }
     }
@@ -609,11 +699,19 @@ struct PlexItem: Decodable, Identifiable, Hashable, Sendable {
 }
 
 struct PlexHub: Decodable, Identifiable, Sendable {
-    let title: String
+    var title: String
     let identifier: String
-    let items: [PlexItem]
+    var items: [PlexItem]
+    var serverID = ""
+    var serverName = ""
 
-    var id: String { identifier + title }
+    var id: String { serverID + "/" + identifier + title }
+
+    mutating func stamp(_ server: PlexServer) {
+        serverID = server.machineID
+        serverName = server.name
+        for i in items.indices { items[i].serverID = server.machineID }
+    }
 
     var isContinueWatching: Bool {
         let id = identifier.lowercased()
@@ -625,10 +723,12 @@ struct PlexHub: Decodable, Identifiable, Sendable {
         case items = "Metadata"
     }
 
-    init(title: String, identifier: String, items: [PlexItem]) {
+    init(title: String, identifier: String, items: [PlexItem], serverID: String = "", serverName: String = "") {
         self.title = title
         self.identifier = identifier
         self.items = items
+        self.serverID = serverID
+        self.serverName = serverName
     }
 
     init(from decoder: Decoder) throws {
@@ -642,9 +742,16 @@ struct PlexHub: Decodable, Identifiable, Sendable {
 struct PlexContainer: Decodable {
     let size: Int?
     let totalSize: Int?
-    let items: [PlexItem]
-    let directories: [PlexLibrary]
-    let hubs: [PlexHub]
+    var items: [PlexItem]
+    var directories: [PlexLibrary]
+    var hubs: [PlexHub]
+
+    /// Marks everything in the response with the server it came from.
+    mutating func stamp(_ server: PlexServer) {
+        for i in items.indices { items[i].serverID = server.machineID }
+        for i in directories.indices { directories[i].serverID = server.machineID }
+        for i in hubs.indices { hubs[i].stamp(server) }
+    }
 
     enum CodingKeys: String, CodingKey {
         case size, totalSize
@@ -828,7 +935,9 @@ struct PlexServer: Hashable, Sendable {
     }
 
     private func get(_ path: String, _ query: [(String, String)] = []) async throws -> PlexContainer {
-        try await HTTP.json(Envelope.self, url(path, query), token: token).container
+        var container = try await HTTP.json(Envelope.self, url(path, query), token: token).container
+        container.stamp(self)
+        return container
     }
 
     private func send(_ path: String, _ query: [(String, String)] = [], method: String = "GET") async throws {
@@ -879,6 +988,47 @@ struct PlexServer: Hashable, Sendable {
         }
     }
 
+    /// "More Like This": titles Plex suggests alongside this one.
+    func related(_ ratingKey: String) async throws -> [PlexItem] {
+        let container = try await get("/library/metadata/\(ratingKey)/related", [("count", "24")])
+        var seen = Set<String>()
+        return (container.hubs.flatMap(\.items) + container.items).filter {
+            ["movie", "show"].contains($0.type) && $0.ratingKey != ratingKey && seen.insert($0.ratingKey).inserted
+        }
+    }
+
+    /// Trailers, behind-the-scenes and other extras.
+    func extras(_ ratingKey: String) async throws -> [PlexItem] {
+        try await get("/library/metadata/\(ratingKey)/extras").items.filter { $0.type == "clip" }
+    }
+
+    func collections(section: String) async throws -> [PlexItem] {
+        try await get("/library/sections/\(section)/collections").items
+    }
+
+    func playlists() async throws -> [PlexItem] {
+        try await get("/playlists", [("playlistType", "video")]).items.filter(\.isPlaylist)
+    }
+
+    func playlistItems(_ ratingKey: String) async throws -> [PlexItem] {
+        try await get("/playlists/\(ratingKey)/items").items
+    }
+
+    /// The items at a path Plex gave out, such as a collection's `key`.
+    func items(at path: String) async throws -> [PlexItem] {
+        try await get(path).items
+    }
+
+    /// The titles in one library that this actor appears in.
+    func items(section: String, actorID: Int) async throws -> [PlexItem] {
+        try await get("/library/sections/\(section)/all", [("actor", "\(actorID)")]).items
+    }
+
+    /// The timeline preview thumbnails for a file, in Roku's BIF format.
+    func previewThumbnails(partID: Int) async throws -> Data {
+        try await HTTP.data(url("/library/parts/\(partID)/indexes/sd"), token: token, timeout: 60)
+    }
+
     func setWatched(_ ratingKey: String, _ watched: Bool) async throws {
         try await send(
             watched ? "/:/scrobble" : "/:/unscrobble",
@@ -914,6 +1064,8 @@ struct PlexServer: Hashable, Sendable {
 
     func imageURL(_ path: String?, width: Int, height: Int) -> URL? {
         guard let path, !path.isEmpty else { return nil }
+        // Actor photos and some artwork are full web addresses already.
+        if path.hasPrefix("http") { return URL(string: path) }
         return url("/photo/:/transcode", [
             ("width", "\(width)"), ("height", "\(height)"),
             ("minSize", "1"), ("upscale", "1"), ("url", path),
@@ -1035,18 +1187,60 @@ enum PlexConnector {
 
 // MARK: - Keychain
 
+/// The Plex sign-in, kept in the login keychain.
+///
+/// macOS lets only the app that saved a Keychain item read it back (judged by code signature).
+/// Builds signed with the fixed "Pillowcast Local Signing" identity all count as the same app, so
+/// they save under `service`. Older builds were signed ad hoc, and an item one of them saved may be
+/// unreadable to a newer build, or impossible to overwrite. So older places are only read, and only
+/// to move a sign-in across.
 enum Keychain {
-    private static let service = "Pillowcast.Plex"
-    /// Where sign-ins were saved when the app was called Nightcap.
-    private static let legacyService = "Nightcap.Plex"
+    private static let service = "Pillowcast.Plex.v2"
+    /// Ad-hoc signed builds, and the app's old name.
+    private static let legacyServices = ["Pillowcast.Plex", "Nightcap.Plex"]
 
-    /// Reads a saved value, moving it over from the app's old name the first time.
     static func read(_ account: String) -> String? {
         if let value = read(account, service: service) { return value }
-        guard let legacy = read(account, service: legacyService) else { return nil }
-        save(legacy, account: account)
-        delete(account, service: legacyService)
-        return legacy
+        for legacy in legacyServices {
+            guard let value = read(account, service: legacy) else { continue }
+            authLog.info("Moved the saved \(account, privacy: .public) from \(legacy, privacy: .public)")
+            save(value, account: account)
+            remove(account, service: legacy)
+            return value
+        }
+        return nil
+    }
+
+    static func save(_ value: String, account: String) {
+        remove(account, service: service)
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecValueData as String: Data(value.utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+        ]
+        var status = SecItemAdd(query as CFDictionary, nil)
+        if status == errSecDuplicateItem {
+            // The old item couldn't be removed: overwrite its contents instead.
+            let match: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: service,
+                kSecAttrAccount as String: account,
+            ]
+            status = SecItemUpdate(match as CFDictionary, [kSecValueData as String: Data(value.utf8)] as CFDictionary)
+        }
+        if status == errSecSuccess {
+            authLog.info("Saved \(account, privacy: .public) to the keychain")
+        } else {
+            authLog.error("Couldn't save \(account, privacy: .public) to the keychain: OSStatus \(status)")
+        }
+    }
+
+    /// Forgets the value everywhere it might be saved (signing out).
+    static func delete(_ account: String) {
+        remove(account, service: service)
+        for legacy in legacyServices { remove(account, service: legacy) }
     }
 
     private static func read(_ account: String, service: String) -> String? {
@@ -1058,30 +1252,17 @@ enum Keychain {
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
         var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data
-        else { return nil }
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess, let data = result as? Data else {
+            if status != errSecItemNotFound {
+                authLog.error("Couldn't read \(account, privacy: .public) from \(service, privacy: .public): OSStatus \(status)")
+            }
+            return nil
+        }
         return String(data: data, encoding: .utf8)
     }
 
-    static func save(_ value: String, account: String) {
-        delete(account)
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecValueData as String: Data(value.utf8),
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
-        ]
-        SecItemAdd(query as CFDictionary, nil)
-    }
-
-    static func delete(_ account: String) {
-        delete(account, service: service)
-        delete(account, service: legacyService)
-    }
-
-    private static func delete(_ account: String, service: String) {
+    private static func remove(_ account: String, service: String) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
