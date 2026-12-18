@@ -25,6 +25,9 @@ class PlayerScreen extends StatefulWidget {
   State<PlayerScreen> createState() => _PlayerScreenState();
 }
 
+/// `--dart-define=PILLOWCAST_ANDROID_VO=mediacodec_embed` (CI's Android emulators).
+const _androidVO = String.fromEnvironment('PILLOWCAST_ANDROID_VO');
+
 class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver {
   late final PlayerController c;
   late final VideoController video;
@@ -40,7 +43,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     video = VideoController(
       c.player,
       // Off for computers whose graphics driver can't show video (some virtual machines).
-      configuration: VideoControllerConfiguration(enableHardwareAcceleration: Prefs.instance.getBool(Prefs.hardwareVideo)),
+      configuration: _androidVO.isEmpty
+          ? VideoControllerConfiguration(enableHardwareAcceleration: Prefs.instance.getBool(Prefs.hardwareVideo))
+          // Android's own decoder drawing straight to the screen, for emulators without OpenGL for mpv.
+          : const VideoControllerConfiguration(vo: _androidVO, hwdec: 'mediacodec'),
     );
     c.windows.onMessage = c.flash;
     c.addListener(_changed);

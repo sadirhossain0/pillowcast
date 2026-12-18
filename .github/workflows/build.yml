@@ -164,10 +164,10 @@ jobs:
           profile: ${{ matrix.profile }}
           ram-size: 4096M
           disk-size: 6000M
-          emulator-options: -no-window -gpu guest -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           working-directory: pillowcast-flutter
-          script: flutter drive --driver test_driver/integration_test.dart --target integration_test/app_test.dart -d emulator-5554
+          script: flutter drive --driver test_driver/integration_test.dart --target integration_test/app_test.dart -d emulator-5554 --dart-define=PILLOWCAST_ANDROID_VO=mediacodec_embed
       - uses: actions/upload-artifact@v4
         if: always()
         with:
