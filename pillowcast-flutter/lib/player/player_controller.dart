@@ -40,7 +40,14 @@ class PlayerRegistry {
 
 /// Plays one video at a time from Plex, with the sleep timer and everything around falling asleep.
 class PlayerController extends ChangeNotifier {
-  PlayerController(this.app, {Player? player}) : player = player ?? Player(configuration: const PlayerConfiguration(title: 'Pillowcast')) {
+  PlayerController(this.app, {Player? player}) : player = player ??
+            Player(
+              configuration: const PlayerConfiguration(
+                title: 'Pillowcast',
+                // Debug builds keep mpv's messages, for working out why a video won't play.
+                logLevel: kDebugMode ? MPVLogLevel.info : MPVLogLevel.error,
+              ),
+            ) {
     _setUp();
   }
 
@@ -88,6 +95,8 @@ class PlayerController extends ChangeNotifier {
   bool autoplayNext = Prefs.instance.getBool(Prefs.autoplay);
 
   bool isScrubbing = false;
+  /// mpv's recent messages, in debug builds.
+  final recentLog = <String>[];
   bool _disposed = false;
 
   PlexServer? _server;
@@ -135,6 +144,12 @@ class PlayerController extends ChangeNotifier {
       if (done) _itemEnded();
     }));
     _subs.add(player.stream.error.listen(_playerError));
+    if (kDebugMode) {
+      _subs.add(player.stream.log.listen((l) {
+        recentLog.add('[${l.level}] ${l.prefix}: ${l.text.trim()}');
+        if (recentLog.length > 60) recentLog.removeAt(0);
+      }));
+    }
     _subs.add(player.stream.tracks.listen((_) => _applyTrackChoice()));
     _subs.add(player.stream.width.listen((_) => _notify()));
     _ticker = Timer.periodic(const Duration(milliseconds: 500), (_) => _tick());

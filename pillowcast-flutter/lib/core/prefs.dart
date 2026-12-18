@@ -26,6 +26,7 @@ class Prefs extends ChangeNotifier {
   static const miniOpacity = 'miniPlayerOpacity';
   static const autoPiP = 'autoPictureInPicture';
   static const sleepMixMinutes = 'sleepMixMinutes';
+  static const hardwareVideo = 'hardwareVideo';
 
   static const _defaults = <String, Object>{
     quality: 'original',
@@ -40,6 +41,7 @@ class Prefs extends ChangeNotifier {
     keepOnTop: false,
     miniOpacity: 1.0,
     autoPiP: true,
+    hardwareVideo: true,
     sleepMixMinutes: 60,
   };
 

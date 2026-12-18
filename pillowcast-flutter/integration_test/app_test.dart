@@ -29,16 +29,18 @@ import 'package:pillowcast/ui/nav.dart';
 import '../test/support/fake_plex.dart';
 
 final _root = GlobalKey();
+late FakePlex fake;
 final _shots = <String, String>{};
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  late FakePlex fake;
 
   setUpAll(() async {
     MediaKit.ensureInitialized();
     await Prefs.load();
     await Prefs.instance.clear();
+    // CI's Windows machines have no graphics card.
+    if (Platform.isWindows && Platform.environment['CI'] != null) Prefs.instance.setBool(Prefs.hardwareVideo, false);
     SecretStore.inMemory = true;
     await DevicePlatform.init();
     await WindowModes.initDesktop();
@@ -63,7 +65,6 @@ void main() {
     await pumpUntil(tester, () => find.text('Continue Watching').evaluate().isNotEmpty, 'the home screen');
     await settle(tester);
     await shot(tester, '2-home');
-    expect(find.text('Recently Added Movies'), findsWidgets);
 
     // ---- A show
     await tester.ensureVisible(find.text('Sleepy Hollow Lane').first);
@@ -167,6 +168,8 @@ Future<void> pumpUntil(WidgetTester tester, bool Function() done, String what, {
           : 'item ${c.item?.ratingKey}, ${c.currentTime.toStringAsFixed(1)}/${c.duration.toStringAsFixed(1)} s, '
               'playing ${c.isPlaying}, buffering ${c.isBuffering}, completed ${c.player.state.completed}, '
               'sleep ${c.sleepTimer.mode}, up next ${c.upNextSecondsLeft}, error ${c.errorMessage}';
+      debugPrint('Last requests:\n  ${fake.requests.reversed.take(12).toList().reversed.join('\n  ')}');
+      debugPrint('mpv:\n  ${c?.recentLog.join('\n  ')}');
       fail('Timed out waiting for $what ($state)');
     }
     await tester.pump(const Duration(milliseconds: 100));

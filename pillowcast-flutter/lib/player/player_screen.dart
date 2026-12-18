@@ -37,7 +37,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   void initState() {
     super.initState();
     c = PlayerController(context.read<AppModel>());
-    video = VideoController(c.player);
+    video = VideoController(
+      c.player,
+      // Off for computers whose graphics driver can't show video (some virtual machines).
+      configuration: VideoControllerConfiguration(enableHardwareAcceleration: Prefs.instance.getBool(Prefs.hardwareVideo)),
+    );
     c.windows.onMessage = c.flash;
     c.addListener(_changed);
     c.windows.addListener(_changed);

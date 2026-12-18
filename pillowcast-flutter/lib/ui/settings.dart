@@ -109,6 +109,8 @@ class SettingsScreen extends StatelessWidget {
               subtitle: 'When your server has detected them (a Plex Pass feature).'),
           if (DevicePlatform.isAndroid && !DevicePlatform.isTV)
             toggle('Picture in picture when leaving the app', Prefs.autoPiP, subtitle: 'Keeps the video playing in a small window.'),
+          toggle('Use the graphics card for video', Prefs.hardwareVideo,
+              subtitle: 'Turn this off if videos stay black or never start. Applies to the next video.'),
         ]),
         section('Bedtime', [
           toggle('Fade the sound out before the sleep timer ends', Prefs.sleepFade),
