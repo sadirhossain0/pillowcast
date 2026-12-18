@@ -1,0 +1,913 @@
+import AVFoundation
+import AppKit
+import SwiftUI
+
+// MARK: - Window
+
+struct PlayerWindowView: View {
+    let request: PlayRequest
+    @Environment(AppModel.self) private var app
+    @ViewState private var controller = PlayerController()
+    @ViewState private var controlsVisible = true
+    @ViewState private var hoveringControls = false
+    @ViewState private var mouseInside = false
+    @ViewState private var hideTask: Task<Void, Never>?
+
+    private var showChrome: Bool {
+        controlsVisible || !controller.isPlaying || controller.errorMessage != nil
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black
+
+            PlayerLayerView(controller: controller)
+
+            // Clicks on the picture: one toggles play, two toggles full screen. Dragging moves the window.
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) { controller.toggleFullScreen() }
+                .onTapGesture { controller.togglePlayPause(); poke() }
+                .gesture(WindowDragGesture())
+
+            if controller.isBuffering, controller.errorMessage == nil, !controller.isPiPActive {
+                ProgressView()
+                    .controlSize(.large)
+                    .allowsHitTesting(false)
+            }
+
+            if controller.isPiPActive { PiPPlaceholder(controller: controller) }
+
+            if controller.isMiniPlayer {
+                MiniPlayerOverlay(controller: controller, visible: showChrome)
+            } else {
+                PlayerOverlay(controller: controller, visible: showChrome, hovering: $hoveringControls)
+            }
+
+            SleepBanners(controller: controller)
+
+            SkipMarkerButton(controller: controller, compact: controller.isMiniPlayer)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .padding(.trailing, controller.isMiniPlayer ? 10 : 28)
+                .padding(.bottom, controller.isMiniPlayer ? 22 : (showChrome ? 150 : 28))
+
+            if !controller.isMiniPlayer, controller.upNextSecondsLeft != nil, let next = controller.nextItem {
+                UpNextCard(controller: controller, next: next)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .padding(.trailing, 28)
+                    .padding(.bottom, showChrome ? 150 : 28)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+
+            if let message = controller.errorMessage {
+                PlaybackErrorCard(message: message) { controller.window?.performClose(nil) }
+            }
+        }
+        .ignoresSafeArea()
+        .animation(.easeInOut(duration: 0.25), value: controller.upNextSecondsLeft != nil)
+        .animation(.easeInOut(duration: 0.2), value: controller.activeMarker)
+        .background(WindowAccessor { controller.bind(window: $0) })
+        .onContinuousHover { phase in
+            switch phase {
+            case .active:
+                mouseInside = true
+                poke()
+            case .ended:
+                mouseInside = false
+                if controller.isPlaying, !hoveringControls {
+                    withAnimation(.easeOut(duration: 0.3)) { controlsVisible = false }
+                }
+            }
+        }
+        .onChange(of: showChrome) { _, visible in controller.setWindowChromeVisible(visible) }
+        .task {
+            controller.onClose = { [app] in app.playbackDidEnd() }
+            await controller.load(request, server: app.server)
+            poke()
+        }
+        .focusedSceneValue(\.player, controller)
+        .navigationTitle(controller.title.isEmpty ? "Pillowcast" : controller.title)
+        .frame(
+            minWidth: controller.isMiniPlayer ? 240 : 560,
+            minHeight: controller.isMiniPlayer ? 135 : 315
+        )
+    }
+
+    /// Shows the controls, then hides them (and the cursor) after three idle seconds of playback.
+    private func poke() {
+        if !controlsVisible { withAnimation(.easeOut(duration: 0.2)) { controlsVisible = true } }
+        hideTask?.cancel()
+        hideTask = Task {
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, controller.isPlaying, !hoveringControls else { return }
+            withAnimation(.easeOut(duration: 0.4)) { controlsVisible = false }
+            if mouseInside { NSCursor.setHiddenUntilMouseMoves(true) }
+        }
+    }
+}
+
+// MARK: - Video surface
+
+final class PlayerLayerNSView: NSView {
+    let playerLayer = AVPlayerLayer()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        playerLayer.videoGravity = .resizeAspect
+        playerLayer.backgroundColor = NSColor.black.cgColor
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func makeBackingLayer() -> CALayer { playerLayer }
+
+    /// Clicks pass through to the SwiftUI layer above.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+struct PlayerLayerView: NSViewRepresentable {
+    let controller: PlayerController
+
+    func makeNSView(context: Context) -> PlayerLayerNSView {
+        let view = PlayerLayerNSView()
+        controller.attach(view.playerLayer)
+        return view
+    }
+
+    func updateNSView(_ nsView: PlayerLayerNSView, context: Context) {}
+}
+
+/// Hands the hosting NSWindow to a closure once the view is in a window.
+struct WindowAccessor: NSViewRepresentable {
+    let onWindow: (NSWindow) -> Void
+
+    func makeNSView(context: Context) -> WindowTrackingView {
+        let view = WindowTrackingView()
+        view.onWindow = onWindow
+        return view
+    }
+
+    func updateNSView(_ nsView: WindowTrackingView, context: Context) {
+        if let window = nsView.window { onWindow(window) }
+    }
+
+    final class WindowTrackingView: NSView {
+        var onWindow: ((NSWindow) -> Void)?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { onWindow?(window) }
+        }
+    }
+}
+
+// MARK: - Overlay
+
+struct PlayerOverlay: View {
+    let controller: PlayerController
+    let visible: Bool
+    @Binding var hovering: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack(alignment: .top) {
+                LinearGradient(colors: [.black.opacity(0.75), .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 130)
+                    .allowsHitTesting(false)
+                HStack(alignment: .top, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(controller.title)
+                            .font(.headline)
+                            .lineLimit(1)
+                        if !controller.subtitle.isEmpty {
+                            Text(controller.subtitle)
+                                .font(.subheadline)
+                                .foregroundStyle(.white.opacity(0.7))
+                                .lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 12)
+                    if controller.sleepTimer.isActive {
+                        SleepPill(timer: controller.sleepTimer)
+                    }
+                }
+                .padding(.leading, 86)
+                .padding(.trailing, 20)
+                .padding(.top, 9)
+            }
+
+            Spacer(minLength: 0)
+
+            ZStack(alignment: .bottom) {
+                LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 170)
+                    .allowsHitTesting(false)
+                ControlBar(controller: controller)
+                    .frame(maxWidth: 940)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 22)
+                    .onHover { hovering = $0 }
+            }
+        }
+        .foregroundStyle(.white)
+        .opacity(visible ? 1 : 0)
+        .allowsHitTesting(visible)
+        .animation(.easeInOut(duration: 0.25), value: visible)
+    }
+}
+
+struct ControlBar: View {
+    @Bindable var controller: PlayerController
+
+    private var volumeIcon: String {
+        if controller.isMuted || controller.volume == 0 { return "speaker.slash.fill" }
+        if controller.volume < 0.34 { return "speaker.wave.1.fill" }
+        if controller.volume < 0.67 { return "speaker.wave.2.fill" }
+        return "speaker.wave.3.fill"
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                Text(formatTime(controller.currentTime))
+                    .frame(minWidth: 52, alignment: .trailing)
+                Scrubber(controller: controller)
+                Text("-" + formatTime(max(0, controller.duration - controller.currentTime)))
+                    .frame(minWidth: 52, alignment: .leading)
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.white.opacity(0.75))
+
+            HStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Button { controller.isMuted.toggle() } label: {
+                        Image(systemName: volumeIcon).frame(width: 22)
+                    }
+                    .help(controller.isMuted ? "Unmute (M)" : "Mute (M)")
+                    Slider(value: $controller.volume, in: 0...1)
+                        .controlSize(.mini)
+                        .frame(width: 90)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                HStack(spacing: 24) {
+                    Button { controller.skip(by: -10) } label: {
+                        Image(systemName: "gobackward.10").font(.title2)
+                    }
+                    .help("Back 10 seconds (←)")
+                    Button { controller.togglePlayPause() } label: {
+                        Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 30))
+                            .frame(width: 36)
+                    }
+                    .help("Play/Pause (Space)")
+                    Button { controller.skip(by: 30) } label: {
+                        Image(systemName: "goforward.30").font(.title2)
+                    }
+                    .help("Forward 30 seconds (→)")
+                }
+
+                HStack(spacing: 16) {
+                    if controller.nextItem != nil {
+                        Button { controller.playNext() } label: { Image(systemName: "forward.end.fill") }
+                            .help("Next episode (⌘→)")
+                    }
+                    SpeedMenu(controller: controller)
+                    TracksMenu(controller: controller)
+                    SleepTimerMenu(timer: controller.sleepTimer)
+                    Button { controller.toggleMiniPlayer() } label: {
+                        Image(systemName: "rectangle.inset.bottomright.filled")
+                    }
+                    .help("Mini Player: a small window that stays on top (⇧⌘M)")
+                    Button { controller.togglePictureInPicture() } label: {
+                        Image(systemName: controller.isPiPActive ? "pip.exit" : "pip.enter")
+                    }
+                    .disabled(!controller.isPiPPossible && !controller.isPiPActive)
+                    .help("Picture in Picture (⌥⌘P)")
+                    Button { controller.toggleFullScreen() } label: {
+                        Image(systemName: controller.isFullScreen
+                            ? "arrow.down.right.and.arrow.up.left"
+                            : "arrow.up.left.and.arrow.down.right")
+                    }
+                    .help("Full Screen (F)")
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .font(.title3)
+            .buttonStyle(PlayerIconButtonStyle())
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+        // A dark tint under the blur keeps white icons readable over bright scenes.
+        .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(.white.opacity(0.1))
+        )
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+struct PlayerIconButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        StyledLabel(configuration: configuration)
+    }
+
+    private struct StyledLabel: View {
+        let configuration: ButtonStyleConfiguration
+        @ViewState private var hovering = false
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            configuration.label
+                .foregroundStyle(.white.opacity(isEnabled ? (hovering ? 1 : 0.85) : 0.3))
+                .scaleEffect(configuration.isPressed ? 0.88 : 1)
+                .contentShape(Rectangle())
+                .onHover { hovering = $0 }
+                .animation(.easeOut(duration: 0.12), value: hovering)
+                .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+        }
+    }
+}
+
+// MARK: - Scrubber
+
+struct Scrubber: View {
+    let controller: PlayerController
+    @ViewState private var dragValue: Double?
+    @ViewState private var hoverX: CGFloat?
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = max(geo.size.width, 1)
+            let duration = max(controller.duration, 0.001)
+            let shown = dragValue ?? controller.currentTime
+            let fraction = min(max(shown / duration, 0), 1)
+            let active = dragValue != nil || hoverX != nil
+
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.22))
+                Capsule().fill(Theme.accent).frame(width: width * fraction)
+                Circle()
+                    .fill(.white)
+                    .frame(width: 13, height: 13)
+                    .shadow(radius: 2)
+                    .offset(x: width * fraction - 6.5)
+                    .opacity(active ? 1 : 0)
+            }
+            .frame(height: active ? 6 : 4)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .overlay(alignment: .topLeading) {
+                if let hoverX, dragValue == nil, controller.duration > 0 {
+                    Text(formatTime(Double(hoverX / width) * controller.duration))
+                        .font(.caption2.monospacedDigit())
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(.black.opacity(0.75), in: Capsule())
+                        .fixedSize()
+                        .offset(x: min(max(hoverX - 22, 0), width - 44), y: -22)
+                        .allowsHitTesting(false)
+                }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        controller.isScrubbing = true
+                        dragValue = Double(min(max(value.location.x / width, 0), 1)) * controller.duration
+                    }
+                    .onEnded { value in
+                        let target = Double(min(max(value.location.x / width, 0), 1)) * controller.duration
+                        controller.seek(to: target)
+                        controller.isScrubbing = false
+                        dragValue = nil
+                    }
+            )
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let point): hoverX = min(max(point.x, 0), width)
+                case .ended: hoverX = nil
+                }
+            }
+            .animation(.easeOut(duration: 0.12), value: active)
+        }
+        .frame(height: 18)
+        .disabled(controller.duration <= 0)
+    }
+}
+
+// MARK: - Menus
+
+enum SleepChoice: Hashable {
+    case off
+    case minutes(Int)
+    case endOfItem
+}
+
+/// The sleep-timer options, shared by the player's button and the Playback menu.
+struct SleepTimerMenuContent: View {
+    @Bindable var timer: SleepTimer
+
+    private var choice: Binding<SleepChoice> {
+        Binding(
+            get: {
+                switch timer.mode {
+                case .off: .off
+                case .endOfItem: .endOfItem
+                case .countdown: .minutes(timer.chosenMinutes ?? 0)
+                }
+            },
+            set: { newValue in
+                switch newValue {
+                case .off: timer.cancel()
+                case .endOfItem: timer.startEndOfItem()
+                case .minutes(let minutes): timer.start(minutes: minutes)
+                }
+            }
+        )
+    }
+
+    var body: some View {
+        Picker("Sleep Timer", selection: choice) {
+            Text("Off").tag(SleepChoice.off)
+            ForEach(SleepTimer.presets, id: \.self) { minutes in
+                Text(SleepTimer.presetTitle(minutes)).tag(SleepChoice.minutes(minutes))
+            }
+            Text("When This Video Ends").tag(SleepChoice.endOfItem)
+        }
+        .pickerStyle(.inline)
+        .labelsHidden()
+
+        if timer.mode == .countdown {
+            Divider()
+            Button("Add 10 Minutes") { timer.extend(minutes: 10) }
+        }
+
+        Divider()
+        Toggle("Fade Out Audio", isOn: $timer.fadeOut)
+        Picker("When the Timer Ends", selection: $timer.endAction) {
+            ForEach(SleepTimer.EndAction.allCases) { action in
+                Text(action.title).tag(action)
+            }
+        }
+    }
+}
+
+struct SleepTimerMenu: View {
+    let timer: SleepTimer
+
+    var body: some View {
+        Menu {
+            SleepTimerMenuContent(timer: timer)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: timer.isActive ? "moon.zzz.fill" : "moon.zzz")
+                if timer.mode == .countdown {
+                    Text(timer.shortLabel).font(.callout.monospacedDigit())
+                }
+            }
+            .foregroundStyle(timer.isActive ? Theme.accent : .white.opacity(0.85))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Sleep Timer")
+    }
+}
+
+struct TracksMenu: View {
+    let controller: PlayerController
+
+    var body: some View {
+        Menu {
+            if !controller.audioStreams.isEmpty {
+                Section("Audio") {
+                    Picker("Audio", selection: Binding(
+                        get: { controller.selectedAudioID ?? -1 },
+                        set: { controller.selectAudio($0) }
+                    )) {
+                        ForEach(controller.audioStreams) { stream in
+                            Text(stream.label).tag(stream.id)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                }
+            }
+            Section("Subtitles") {
+                Picker("Subtitles", selection: Binding(
+                    get: { controller.selectedSubtitleID ?? -1 },
+                    set: { controller.selectSubtitle($0 == -1 ? nil : $0) }
+                )) {
+                    Text("Off").tag(-1)
+                    ForEach(controller.subtitleStreams) { stream in
+                        Text(stream.label).tag(stream.id)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            }
+        } label: {
+            Image(systemName: "captions.bubble")
+                .foregroundStyle(.white.opacity(controller.item == nil ? 0.3 : 0.85))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(controller.item == nil)
+        .help("Audio & Subtitles")
+    }
+}
+
+// MARK: - Badges, banners and cards
+
+struct SleepPill: View {
+    let timer: SleepTimer
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "moon.zzz.fill")
+            Text(timer.mode == .endOfItem ? "Sleeping after this video" : timer.shortLabel)
+                .monospacedDigit()
+        }
+        .font(.callout.weight(.medium))
+        .foregroundStyle(Theme.accent)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.black.opacity(0.45), in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.accent.opacity(0.35)))
+    }
+}
+
+/// The last-minute warning and the "paused by sleep timer" card. Shown even when controls are hidden.
+struct SleepBanners: View {
+    let controller: PlayerController
+
+    var body: some View {
+        let timer = controller.sleepTimer
+        ZStack {
+            if timer.mode == .countdown, timer.remaining <= SleepTimer.fadeDuration {
+                HStack(spacing: 12) {
+                    Image(systemName: "moon.zzz.fill").foregroundStyle(Theme.accent)
+                    Text("Pausing in \(Int(timer.remaining.rounded(.up)))s")
+                        .monospacedDigit()
+                    Button("+10 min") { timer.extend(minutes: 10) }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    Button("Cancel") { timer.cancel() }
+                        .controlSize(.small)
+                }
+                .font(.callout.weight(.medium))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.ultraThinMaterial, in: Capsule())
+                .environment(\.colorScheme, .dark)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(.top, 60)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
+            if controller.pausedBySleepTimer, !controller.isPlaying {
+                VStack(spacing: 12) {
+                    Image(systemName: "moon.stars.fill")
+                        .font(.system(size: 40))
+                        .foregroundStyle(Theme.accent)
+                    Text("Paused by the sleep timer")
+                        .font(.title3.weight(.semibold))
+                    Text("Good night. Your place is saved.")
+                        .foregroundStyle(.secondary)
+                    Button {
+                        controller.play()
+                    } label: {
+                        Label("Keep Watching", systemImage: "play.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .padding(.top, 4)
+                }
+                .padding(28)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .environment(\.colorScheme, .dark)
+                .transition(.opacity.combined(with: .scale(scale: 0.95)))
+            }
+        }
+        .foregroundStyle(.white)
+        .animation(.easeInOut(duration: 0.3), value: timer.mode == .countdown && timer.remaining <= SleepTimer.fadeDuration)
+        .animation(.easeInOut(duration: 0.3), value: controller.pausedBySleepTimer)
+    }
+}
+
+struct UpNextCard: View {
+    let controller: PlayerController
+    let next: PlexItem
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Color.clear
+                .frame(width: 144, height: 81)
+                .overlay { RemoteImage(url: app.server?.imageURL(next.landscapePath, width: 288, height: 162)) }
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Up Next in \(controller.upNextSecondsLeft ?? 0)s")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+                Text(next.title).font(.headline).lineLimit(2)
+                if let code = next.episodeCode {
+                    Text(code).font(.caption).foregroundStyle(.secondary)
+                }
+                HStack(spacing: 8) {
+                    Button("Play Now") { controller.playNext() }
+                        .buttonStyle(.borderedProminent)
+                    Button("Cancel") { controller.cancelUpNext() }
+                }
+                .controlSize(.small)
+                .padding(.top, 4)
+            }
+            .frame(width: 200, alignment: .leading)
+        }
+        .padding(14)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .environment(\.colorScheme, .dark)
+        .foregroundStyle(.white)
+    }
+}
+
+func speedLabel(_ value: Float) -> String {
+    String(format: "%g×", Double(value))
+}
+
+struct SpeedMenu: View {
+    let controller: PlayerController
+
+    var body: some View {
+        Menu {
+            Picker("Playback Speed", selection: Binding(
+                get: { controller.speed },
+                set: { controller.setSpeed($0) }
+            )) {
+                ForEach(PlayerController.speeds, id: \.self) { value in
+                    Text(value == 1 ? "Normal (1×)" : speedLabel(value)).tag(value)
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            Text(speedLabel(controller.speed))
+                .font(.callout.weight(.semibold).monospacedDigit())
+                .foregroundStyle(controller.speed == 1 ? Color.white.opacity(0.85) : Theme.accent)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Playback Speed ([ slower, ] faster)")
+    }
+}
+
+/// "Skip Intro" / "Skip Credits" / "Next Episode", shown while the playhead is inside a marker.
+struct SkipMarkerButton: View {
+    let controller: PlayerController
+    let compact: Bool
+
+    var body: some View {
+        if let label = controller.skipMarkerLabel {
+            Button { controller.skipMarker() } label: {
+                HStack(spacing: 7) {
+                    Text(label)
+                    Image(systemName: controller.markerSkipsToNextEpisode ? "forward.end.fill" : "forward.fill")
+                }
+                .font(compact ? .callout.weight(.semibold) : .title3.weight(.semibold))
+                .padding(.horizontal, compact ? 12 : 20)
+                .padding(.vertical, compact ? 6 : 11)
+                .background(.black.opacity(0.55), in: Capsule())
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(0.35)))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.white)
+            .environment(\.colorScheme, .dark)
+            .help("\(label) (S)")
+            .transition(.opacity.combined(with: .scale(scale: 0.95)))
+        }
+    }
+}
+
+/// The controls for the small always-on-top window: shown on hover, over the picture.
+struct MiniPlayerOverlay: View {
+    let controller: PlayerController
+    let visible: Bool
+
+    private var progress: Double {
+        controller.duration > 0 ? min(1, max(0, controller.currentTime / controller.duration)) : 0
+    }
+
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [.black.opacity(0.6), .black.opacity(0.2), .black.opacity(0.7)],
+                startPoint: .top, endPoint: .bottom
+            )
+            .allowsHitTesting(false)
+
+            HStack(spacing: 26) {
+                Button { controller.skip(by: -10) } label: {
+                    Image(systemName: "gobackward.10").font(.title2)
+                }
+                .help("Back 10 seconds")
+                Button { controller.togglePlayPause() } label: {
+                    Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 28))
+                        .frame(width: 32)
+                }
+                .help("Play/Pause")
+                Button { controller.skip(by: 30) } label: {
+                    Image(systemName: "goforward.30").font(.title2)
+                }
+                .help("Forward 30 seconds")
+            }
+
+            VStack(spacing: 0) {
+                HStack {
+                    Spacer()
+                    Button { controller.exitMiniPlayer() } label: {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    }
+                    .help("Back to the full player (⇧⌘M)")
+                }
+                .padding(.top, 8)
+                .padding(.trailing, 10)
+
+                Spacer(minLength: 0)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    if let seconds = controller.upNextSecondsLeft {
+                        HStack(spacing: 8) {
+                            Text("Next episode in \(seconds)s")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Theme.accent)
+                            Button("Cancel") { controller.cancelUpNext() }
+                                .font(.caption)
+                        }
+                    } else {
+                        Text(controller.title)
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                    }
+                    GeometryReader { geo in
+                        Capsule()
+                            .fill(.white.opacity(0.25))
+                            .overlay(alignment: .leading) {
+                                Capsule()
+                                    .fill(Theme.accent)
+                                    .frame(width: geo.size.width * progress)
+                            }
+                    }
+                    .frame(height: 3)
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 10)
+            }
+        }
+        .buttonStyle(PlayerIconButtonStyle())
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
+        .opacity(visible ? 1 : 0)
+        .allowsHitTesting(visible)
+        .animation(.easeInOut(duration: 0.25), value: visible)
+    }
+}
+
+struct PiPPlaceholder: View {
+    let controller: PlayerController
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "pip")
+                .font(.system(size: 44, weight: .light))
+            Text("Playing in Picture in Picture")
+                .font(.title3.weight(.medium))
+            Button("Bring Video Back") { controller.togglePictureInPicture() }
+                .controlSize(.large)
+        }
+        .foregroundStyle(.white.opacity(0.85))
+    }
+}
+
+struct PlaybackErrorCard: View {
+    let message: String
+    let close: () -> Void
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 34))
+                .foregroundStyle(.yellow)
+            Text("This video couldn't be played")
+                .font(.title3.weight(.semibold))
+            Text(message)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 380)
+            Button("Close", action: close)
+                .controlSize(.large)
+                .padding(.top, 4)
+        }
+        .padding(28)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .environment(\.colorScheme, .dark)
+        .foregroundStyle(.white)
+    }
+}
+
+// MARK: - Playback menu (menu bar)
+
+struct PlayerFocusKey: FocusedValueKey {
+    typealias Value = PlayerController
+}
+
+extension FocusedValues {
+    var player: PlayerController? {
+        get { self[PlayerFocusKey.self] }
+        set { self[PlayerFocusKey.self] = newValue }
+    }
+}
+
+struct PlaybackCommands: Commands {
+    @FocusedValue(\.player) private var player
+    @AppStorage(Prefs.autoSkipIntro) private var autoSkipIntro = false
+
+    var body: some Commands {
+        CommandMenu("Playback") {
+            Button("Play/Pause") { player?.togglePlayPause() }
+                .keyboardShortcut(.space, modifiers: [])
+                .disabled(player == nil)
+            Button("Back 10 Seconds") { player?.skip(by: -10) }
+                .keyboardShortcut(.leftArrow, modifiers: [])
+                .disabled(player == nil)
+            Button("Forward 30 Seconds") { player?.skip(by: 30) }
+                .keyboardShortcut(.rightArrow, modifiers: [])
+                .disabled(player == nil)
+            Button("Next Episode") { player?.playNext() }
+                .keyboardShortcut(.rightArrow, modifiers: .command)
+                .disabled(player?.nextItem == nil)
+            Button(player?.skipMarkerLabel ?? "Skip Intro") { player?.skipMarker() }
+                .keyboardShortcut("s", modifiers: [])
+                .disabled(player?.activeMarker == nil)
+
+            Divider()
+
+            Button("Faster") { player?.changeSpeed(by: 1) }
+                .keyboardShortcut("]", modifiers: [])
+                .disabled(player == nil || player?.speed == PlayerController.speeds.last)
+            Button("Slower") { player?.changeSpeed(by: -1) }
+                .keyboardShortcut("[", modifiers: [])
+                .disabled(player == nil || player?.speed == PlayerController.speeds.first)
+            Button("Normal Speed") { player?.setSpeed(1) }
+                .keyboardShortcut("\\", modifiers: [])
+                .disabled(player == nil || player?.speed == 1)
+
+            Divider()
+
+            Button("Volume Up") { player?.changeVolume(by: 0.1) }
+                .keyboardShortcut(.upArrow, modifiers: [])
+                .disabled(player == nil)
+            Button("Volume Down") { player?.changeVolume(by: -0.1) }
+                .keyboardShortcut(.downArrow, modifiers: [])
+                .disabled(player == nil)
+            Button("Mute") { player?.isMuted.toggle() }
+                .keyboardShortcut("m", modifiers: [])
+                .disabled(player == nil)
+
+            Divider()
+
+            Button("Picture in Picture") { player?.togglePictureInPicture() }
+                .keyboardShortcut("p", modifiers: [.command, .option])
+                .disabled(player == nil)
+            Button("Full Screen") { player?.toggleFullScreen() }
+                .keyboardShortcut("f", modifiers: [])
+                .disabled(player == nil)
+            Button(player?.isMiniPlayer == true ? "Exit Mini Player" : "Mini Player") { player?.toggleMiniPlayer() }
+                .keyboardShortcut("m", modifiers: [.command, .shift])
+                .disabled(player == nil)
+            Button(player?.isMiniPlayer == true ? "Exit Mini Player" : "Exit Full Screen") { player?.exitFullScreen() }
+                .keyboardShortcut(.escape, modifiers: [])
+                .disabled(player?.isFullScreen != true && player?.isMiniPlayer != true)
+
+            Divider()
+
+            if let player {
+                Menu("Sleep Timer") { SleepTimerMenuContent(timer: player.sleepTimer) }
+                Toggle("Autoplay Next Episode", isOn: Binding(
+                    get: { player.autoplayNext },
+                    set: { player.autoplayNext = $0 }
+                ))
+                Toggle("Skip Intros Automatically", isOn: $autoSkipIntro)
+            } else {
+                Menu("Sleep Timer") {}.disabled(true)
+                Toggle("Autoplay Next Episode", isOn: .constant(false)).disabled(true)
+            }
+        }
+    }
+}
