@@ -111,9 +111,31 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            if [ "${{ github.event_name }}" = "push" ]; then
+              echo "::error::The ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD secrets are missing, so this APK couldn't be signed with the Pillowcast key."
+              exit 1
+            fi
+            echo "::warning::No signing secrets here (a fork?): this APK is signed with a debug key and won't install over the real app."
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/pillowcast-release.jks"
+          echo "PILLOWCAST_KEYSTORE=$RUNNER_TEMP/pillowcast-release.jks" >> "$GITHUB_ENV"
+          echo "PILLOWCAST_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
       - name: Build (phones, tablets and Android TV share one APK)
-        run: flutter build apk --release
-      - run: cp build/app/outputs/flutter-apk/app-release.apk build/Pillowcast-android.apk
+        # The run number makes every build a newer version, so it installs as an update.
+        run: flutter build apk --release --build-number=${{ github.run_number }}
+      - name: Check the signature
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk build/Pillowcast-android.apk
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
+          "$APKSIGNER" verify --print-certs build/Pillowcast-android.apk | grep -E "DN|SHA-256"
+          rm -f "$RUNNER_TEMP/pillowcast-release.jks"
       - uses: actions/upload-artifact@v4
         with:
           name: Pillowcast-android

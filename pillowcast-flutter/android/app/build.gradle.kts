@@ -4,6 +4,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Release signing: the fixed Pillowcast key, so a new APK installs over the old one.
+// CI writes the keystore from the ANDROID_KEYSTORE_BASE64 secret and sets these variables.
+// Without them (a fork or pull request), the release APK is signed with the debug key.
+val releaseKeystore = System.getenv("PILLOWCAST_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
+val releaseKeystorePassword = System.getenv("PILLOWCAST_KEYSTORE_PASSWORD")
+
 android {
     namespace = "app.pillowcast.pillowcast"
     compileSdk = flutter.compileSdkVersion
@@ -28,11 +34,20 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (releaseKeystore != null && releaseKeystorePassword != null) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = releaseKeystorePassword
+                keyAlias = "pillowcast"
+                keyPassword = releaseKeystorePassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             // The video player's native code is found by name at run time; shrinking can remove it.
             isMinifyEnabled = false
             isShrinkResources = false
