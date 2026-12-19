@@ -1092,6 +1092,42 @@ struct PlexServer: Hashable, Sendable {
     /// An HLS stream from Plex's transcoder. With directStream on, video that is already
     /// compatible is only repackaged, not re-encoded.
     func transcodeURL(ratingKey: String, session: String, quality: StreamQuality) -> URL {
+        var query = transcodeQuery(ratingKey: ratingKey, session: session, quality: quality)
+        query.append(("X-Plex-Token", token))
+        return url("/video/:/transcode/universal/start.m3u8", query)
+    }
+
+    /// Asks the server whether it will stream this item before starting, as Plex's own apps do.
+    /// Returns the server's reason when it refuses, and nil when it agrees or doesn't say.
+    func transcodeRefusal(ratingKey: String, session: String, quality: StreamQuality) async -> String? {
+        let target = url(
+            "/video/:/transcode/universal/decision",
+            transcodeQuery(ratingKey: ratingKey, session: session, quality: quality)
+        )
+        let request = HTTP.request(target, token: token, extraHeaders: ["X-Plex-Session-Identifier": session])
+        // A refusal can come with an HTTP error status, and its body still says why, so read it either way.
+        guard let (data, response) = try? await HTTP.session.data(for: request),
+              let status = (response as? HTTPURLResponse)?.statusCode
+        else { return nil }
+        let container = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["MediaContainer"]
+            as? [String: Any] ?? [:]
+        func code(_ key: String) -> Int? { (container[key] as? Int) ?? (container[key] as? String).flatMap { Int($0) } }
+        func text(_ key: String) -> String? {
+            guard let value = container[key] as? String, !value.isEmpty else { return nil }
+            return value
+        }
+        // Plex's decision codes: 1xxx means it can play; 2xxx and up mean it can't, and why.
+        if let general = code("generalDecisionCode"), general >= 2000 {
+            let reason = text("transcodeDecisionText") ?? text("generalDecisionText") ?? "No reason given"
+            return "Your Plex server won't stream this video: \(reason) (code \(general))."
+        }
+        if (400..<600).contains(status), status != 404 {
+            return "Your Plex server refused to stream this video (HTTP \(status))."
+        }
+        return nil
+    }
+
+    private func transcodeQuery(ratingKey: String, session: String, quality: StreamQuality) -> [(String, String)] {
         var query: [(String, String)] = [
             ("path", "/library/metadata/\(ratingKey)"),
             ("mediaIndex", "0"),
@@ -1122,8 +1158,7 @@ struct PlexServer: Hashable, Sendable {
                 ("videoQuality", "100"),
             ]
         }
-        query.append(("X-Plex-Token", token))
-        return url("/video/:/transcode/universal/start.m3u8", query)
+        return query
     }
 
     /// Headers AVPlayer sends with every playlist and segment request.
