@@ -108,6 +108,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+          # Keep Gradle's downloads between runs, so Maven Central's rate limit
+          # ("429 Too Many Requests") can't fail a build.
+          cache: gradle
+          cache-dependency-path: pillowcast-flutter/android/**/*.gradle*
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -175,6 +179,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+          # Keep Gradle's downloads between runs, so Maven Central's rate limit
+          # ("429 Too Many Requests") can't fail a build.
+          cache: gradle
+          cache-dependency-path: pillowcast-flutter/android/**/*.gradle*
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
