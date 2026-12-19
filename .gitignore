@@ -2,3 +2,8 @@
 build/
 .swiftpm/
 .DS_Store
+
+# Android signing key: never commit
+.signing/
+*.jks
+*.keystore

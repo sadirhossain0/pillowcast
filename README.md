@@ -34,6 +34,7 @@ Everything above is in this app too, with these differences:
 - **Android phones and tablets:** Picture in Picture, by button or automatically when you leave the app.
 - **Android TV:** the app appears on the TV home screen. Sign in by entering a short code at plex.tv/link on your phone. The remote works everywhere: with the controls hidden, left and right skip, and OK plays or pauses. Back hides the controls first.
 - To install the APK, allow installing from unknown sources. On a TV, a file manager or `adb install Pillowcast-android.apk` does it.
+- Every APK built on `main` is signed with the same Pillowcast key, so a newer one installs over the old one and you stay signed in. The key is kept in the repository's `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD` secrets. Keep a backup: without that key, Android won't accept updates to an installed copy.
 - Unzip `Pillowcast-windows.zip` anywhere and run `pillowcast.exe`. Windows may warn that the app isn't signed.
 
 ### Build it yourself
