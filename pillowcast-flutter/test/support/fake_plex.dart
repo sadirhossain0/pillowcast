@@ -306,7 +306,7 @@ class FakePlex {
       if (meta != null) {
         final rk = meta.group(1)!;
         final sub = meta.group(2);
-        if (sub == '/thumb' || sub == '/art' || sub == '/composite') return await _image(res);
+        if (sub == '/thumb' || sub == '/art' || sub == '/composite') return await _image(res, path);
         if (sub == '/children') {
           if (rk == '200') return await json(_items([_season]));
           if (rk == '201') return await json(_items(_episodes));
@@ -318,8 +318,8 @@ class FakePlex {
         if (m == null) return await empty(404);
         return await json(_items([m]));
       }
-      if (path == '/playlists/300/composite/1') return await _image(res);
-      if (path == '/photo/:/transcode') return await _image(res);
+      if (path == '/playlists/300/composite/1') return await _image(res, path);
+      if (path == '/photo/:/transcode') return await _image(res, q['url'] ?? '');
 
       if (path == '/:/timeline') {
         timelines.add(q);
@@ -354,7 +354,23 @@ class FakePlex {
     }
   }
 
-  Future<void> _image(HttpResponse res) async {
+  /// Optional cover art, for README screenshots: `PILLOWCAST_FAKE_ART=<dir>` holding
+  /// `<ratingKey>-thumb.jpg` and `<ratingKey>-art.jpg`. Tests use a plain placeholder.
+  static final _artDir = Platform.environment['PILLOWCAST_FAKE_ART'];
+
+  Future<void> _image(HttpResponse res, String path) async {
+    final m = RegExp(r'/(?:library/metadata|playlists)/(\d+)/(thumb|art|composite)').firstMatch(path);
+    final dir = _artDir;
+    if (dir != null && m != null) {
+      final rk = m.group(1)!;
+      final kind = m.group(2) == 'art' ? 'art' : 'thumb';
+      final file = [File('$dir/$rk-$kind.jpg'), File('$dir/$rk-thumb.jpg')].where((f) => f.existsSync()).firstOrNull;
+      if (file != null) {
+        res.headers.contentType = ContentType('image', 'jpeg');
+        res.add(file.readAsBytesSync());
+        return res.close();
+      }
+    }
     res.headers.contentType = ContentType('image', 'png');
     res.add(samplePoster);
     await res.close();
@@ -363,7 +379,8 @@ class FakePlex {
   /// Serves the clip with byte ranges, like a real server: mpv seeks with them.
   Future<void> _video(HttpRequest req) async {
     final res = req.response;
-    final Uint8List data = sampleVideo;
+    final custom = Platform.environment['PILLOWCAST_FAKE_VIDEO'];
+    final Uint8List data = custom != null && File(custom).existsSync() ? File(custom).readAsBytesSync() : sampleVideo;
     res.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
     res.headers.contentType = ContentType('video', 'mp4');
     final range = req.headers.value(HttpHeaders.rangeHeader);
