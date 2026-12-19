@@ -25,6 +25,7 @@ import 'package:pillowcast/player/window_modes.dart';
 import 'package:pillowcast/state/app_model.dart';
 import 'package:pillowcast/state/link_runner.dart';
 import 'package:pillowcast/ui/nav.dart';
+import 'package:pillowcast/ui/widgets.dart';
 
 import '../test/support/fake_plex.dart';
 
@@ -67,10 +68,16 @@ void main() {
     await shot(tester, '2-home');
 
     // ---- A show
-    await tester.ensureVisible(find.text('Sleepy Hollow Lane').first);
-    await tester.tap(find.text('Sleepy Hollow Lane').first);
+    // Its poster, in the Recently Added TV row.
+    await tester.dragUntilVisible(find.text('Recently Added TV'), find.byType(RefreshIndicator), const Offset(0, -250));
+    await settle(tester);
+    final poster = find.ancestor(of: find.text('Sleepy Hollow Lane').last, matching: find.byType(PosterCard));
+    await tester.ensureVisible(poster);
+    await settle(tester);
+    await tester.tap(poster);
+    // Only the show page has the Sleep Mix button (the home banner has Resume too).
+    await pumpUntil(tester, () => find.textContaining(RegExp(r'^(Add to|In) Sleep Mix$')).evaluate().isNotEmpty, 'the show page');
     final play = find.textContaining(RegExp(r'^(Resume|Play Next Episode)$'));
-    await pumpUntil(tester, () => play.evaluate().isNotEmpty, 'the show page');
     await settle(tester);
     await shot(tester, '3-detail');
 
@@ -188,7 +195,8 @@ Future<void> shot(WidgetTester tester, String name) async {
   try {
     final boundary = _root.currentContext?.findRenderObject() as RenderRepaintBoundary?;
     if (boundary == null) return;
-    final image = await boundary.toImage(pixelRatio: 1);
+    final scale = double.tryParse(Platform.environment['PILLOWCAST_SHOT_SCALE'] ?? '') ?? 1;
+    final image = await boundary.toImage(pixelRatio: scale);
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
     image.dispose();
     if (bytes == null) return;
