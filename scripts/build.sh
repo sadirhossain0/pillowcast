@@ -17,6 +17,13 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Pillowcast"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+# Release builds carry the release's version, which the updater compares with GitHub's latest.
+if [[ -n "${PILLOWCAST_VERSION:-}" ]]; then
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $PILLOWCAST_VERSION" "$APP/Contents/Info.plist"
+fi
+if [[ -n "${PILLOWCAST_BUILD:-}" ]]; then
+    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $PILLOWCAST_BUILD" "$APP/Contents/Info.plist"
+fi
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 # Sign with a fixed local identity when there is one (scripts/make-signing-identity.sh makes it).

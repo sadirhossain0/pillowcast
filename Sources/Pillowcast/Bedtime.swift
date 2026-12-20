@@ -345,6 +345,15 @@ final class PlayerRegistry {
 /// Clicking Pillowcast in the Dock makes a click-through mini player clickable again.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Updater.shared.start()
+    }
+
+    /// A downloaded update replaces the app once it has quit.
+    func applicationWillTerminate(_ notification: Notification) {
+        Updater.shared.installOnQuit()
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         PlayerRegistry.shared.endClickThrough()
         return true
