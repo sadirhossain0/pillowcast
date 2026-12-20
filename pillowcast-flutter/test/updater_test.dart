@@ -187,7 +187,7 @@ void main() {
           'powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script.path]);
       expect(ran.exitCode, 0, reason: '${ran.stdout}\n${ran.stderr}');
 
-      expect(await File('${install.path}\\pillowcast.exe').readAsString(), 'new');
+      expect(await File('${install.path}\\pillowcast.exe').readAsString(), 'new', reason: '${ran.stdout}\n${ran.stderr}');
       expect(await File('${install.path}\\data\\new.txt').readAsString(), 'added');
       expect(await File('${install.path}\\data\\old.txt').exists(), isTrue);
       expect(await staging.exists(), isFalse);
