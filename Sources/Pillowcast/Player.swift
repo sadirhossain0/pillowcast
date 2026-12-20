@@ -18,6 +18,8 @@ struct PlayRequest: Codable, Hashable {
     var isPrivate = false
     /// Random episodes from the Sleep Mix shows instead of `ratingKey`.
     var sleepMix = false
+    /// Random episodes of this one show, on and on (a one-show Sleep Mix).
+    var shuffleShow: MixShow? = nil
     /// A sleep timer to start with: minutes, or "stop after this many more episodes".
     var sleepMinutes: Int? = nil
     var sleepAfterEpisodes: Int? = nil
@@ -103,8 +105,13 @@ final class SleepTimer {
     }
 
     static let presets = [15, 30, 45, 60, 90, 120]
-    /// How long before the end the volume starts fading.
-    static let fadeDuration: TimeInterval = 60
+    /// What "snooze" adds: the +15 button, the menu bar and the paused card.
+    static let snoozeMinutes = 15
+    static let fadeChoices = [1, 3, 5, 10]
+    /// How long before the end the volume fades and the picture dims (Settings: 1 to 10 minutes).
+    static var fadeDuration: TimeInterval {
+        TimeInterval(max(1, UserDefaults.standard.integer(forKey: Prefs.sleepFadeMinutes)) * 60)
+    }
 
     nonisolated static func presetTitle(_ minutes: Int) -> String {
         minutes < 60 ? "\(minutes) Minutes" : minutes % 60 == 0
@@ -130,6 +137,8 @@ final class SleepTimer {
     @ObservationIgnored var isCounting: @MainActor () -> Bool = { true }
     @ObservationIgnored var onTick: @MainActor (TimeInterval) -> Void = { _ in }
     @ObservationIgnored var onFire: @MainActor () -> Void = {}
+    /// A countdown or "stop after" was just set.
+    @ObservationIgnored var onStart: @MainActor () -> Void = {}
     @ObservationIgnored private var ticker: Task<Void, Never>?
 
     var isActive: Bool { mode != .off }
@@ -153,6 +162,7 @@ final class SleepTimer {
         remaining = TimeInterval(minutes * 60)
         onTick(remaining)
         startTicker()
+        onStart()
     }
 
     func startEndOfItem(more: Int = 0) {
@@ -162,6 +172,7 @@ final class SleepTimer {
         itemsLeft = max(0, more)
         remaining = 0
         onTick(.infinity)
+        onStart()
     }
 
     func extend(minutes: Int) {
@@ -300,6 +311,8 @@ final class PlayerController {
     }
     /// Playing random episodes from the Sleep Mix.
     private(set) var isSleepMix = false
+    /// The shows a mix picks from: one show when shuffling it, else nil for the Sleep Mix list.
+    @ObservationIgnored private var mixShows: [MixShow]?
     /// Seconds left before the "Still watching?" question pauses playback; nil when not asking.
     private(set) var stillWatchingLeft: Int?
     /// Where you were last awake, when the sleep timer stopped playback with nobody at the Mac.
@@ -399,6 +412,7 @@ final class PlayerController {
         sleepTimer.isCounting = { [weak self] in self?.player.timeControlStatus == .playing }
         sleepTimer.onTick = { [weak self] remaining in self?.sleepTick(remaining) }
         sleepTimer.onFire = { [weak self] in self?.sleepTimerFired() }
+        sleepTimer.onStart = { [weak self] in self?.sleepTimerStarted() }
 
         pipDelegate.owner = self
         setUpRemoteCommands()
@@ -455,7 +469,8 @@ final class PlayerController {
             updateNowPlaying()
             return
         }
-        if request.sleepMix {
+        if request.sleepMix || request.shuffleShow != nil {
+            mixShows = request.shuffleShow.map { [$0] }
             await startSleepMix(fallback: server)
             return
         }
@@ -494,7 +509,10 @@ final class PlayerController {
             title = newItem.title
             subtitle = newItem.year.map(String.init) ?? ""
         }
-        if isSleepMix { subtitle = subtitle.isEmpty ? "Sleep Mix" : "Sleep Mix · " + subtitle }
+        if isSleepMix {
+            let label = mixShows == nil ? "Sleep Mix" : "Shuffle"
+            subtitle = subtitle.isEmpty ? label : label + " · " + subtitle
+        }
 
         let part = newItem.media.first?.parts.first
         audioStreams = part?.streams.filter { $0.streamType == 2 } ?? []
@@ -786,6 +804,32 @@ final class PlayerController {
 
     func togglePlayPause() {
         isPlaying ? pause() : play()
+    }
+
+    /// One more stretch: adds to a running timer, or after the timer paused playback, plays on with a fresh one.
+    func snooze() {
+        let minutes = SleepTimer.snoozeMinutes
+        if sleepTimer.mode == .countdown {
+            sleepTimer.extend(minutes: minutes)
+        } else {
+            sleepTimer.start(minutes: minutes)
+            if !isPlaying { play() }
+        }
+        flash("Sleep timer: \(minutes) more minutes")
+    }
+
+    /// The screen goes dark while the sound plays on. Moving the mouse shows the controls over it as usual.
+    private(set) var isScreenDimmed = false
+
+    func toggleScreenDimmed() {
+        isScreenDimmed.toggle()
+        flash(isScreenDimmed ? "Screen dimmed. Press D to bring the picture back." : "Picture back on")
+    }
+
+    private func sleepTimerStarted() {
+        guard UserDefaults.standard.bool(forKey: Prefs.hideSubtitlesWhenSleeping), selectedSubtitleID != nil else { return }
+        selectSubtitle(nil)
+        flash("Subtitles off while you fall asleep")
     }
 
     func skip(by seconds: Double) {
@@ -1213,7 +1257,7 @@ final class PlayerController {
     private func startSleepMix(fallback: PlexServer?) async {
         isSleepMix = true
         isPrivate = true
-        guard !SleepMix.shared.shows.isEmpty else {
+        guard !(mixShows ?? SleepMix.shared.shows).isEmpty else {
             fail("Your Sleep Mix is empty. Pick a few comfort shows under Sleep Mix first.")
             return
         }
@@ -1235,7 +1279,7 @@ final class PlayerController {
 
     /// A random episode of a random Sleep Mix show, avoiding ones played recently.
     private func nextMixEpisode(excluding current: String?) async -> PlexItem? {
-        for show in SleepMix.shared.shows.shuffled() {
+        for show in (mixShows ?? SleepMix.shared.shows).shuffled() {
             guard let target = serverLookup?(show.serverID) else { continue }
             if mixEpisodes[show.id] == nil,
                let episodes = try? await target.allLeaves(show.ratingKey).filter(\.isPlayable), !episodes.isEmpty

@@ -254,6 +254,20 @@ struct BrowserView: View {
     @ViewState private var selection: SidebarItem? = .home
     @ViewState private var path = NavigationPath()
     @ViewState private var searchText = ""
+    @FocusState private var searchFocused: Bool
+    /// Sidebar pages to go back to, newest last.
+    @ViewState private var earlierPages: [SidebarItem?] = []
+    /// Where Forward goes, newest last: a pushed page (the whole path then) or a sidebar page.
+    @ViewState private var laterSteps: [HistoryStep] = []
+    /// Set while Back or Forward changes the path or sidebar, so the change isn't recorded as new navigation.
+    @ViewState private var moving: HistoryMove?
+
+    private enum HistoryStep {
+        case path(NavigationPath)
+        case page(SidebarItem?)
+    }
+
+    private enum HistoryMove { case back, forward }
 
     private var query: String { searchText.trimmingCharacters(in: .whitespaces) }
     private var isSearching: Bool { query.count >= 2 }
@@ -293,11 +307,48 @@ struct BrowserView: View {
             .background(Theme.background)
         }
         .searchable(text: $searchText, placement: .toolbar, prompt: "Movies, shows, episodes")
-        .onChange(of: selection) {
+        .searchFocused($searchFocused)
+        .onChange(of: selection) { old, _ in
+            switch moving {
+            case .back:
+                laterSteps.append(.page(old))
+            case .forward:
+                earlierPages.append(old)
+            case nil:
+                earlierPages.append(old)
+                if earlierPages.count > 50 { earlierPages.removeFirst() }
+                laterSteps.removeAll()
+            }
+            moving = nil
             path = NavigationPath()
             searchText = ""
+            updateNavigation()
         }
-        .onChange(of: isSearching) { path = NavigationPath() }
+        .onChange(of: path) { old, new in
+            if moving == nil {
+                if new.count < old.count {
+                    // The toolbar's back button, or Back.
+                    laterSteps.append(.path(old))
+                } else {
+                    laterSteps.removeAll()
+                }
+            }
+            moving = nil
+            updateNavigation()
+        }
+        .onChange(of: isSearching) {
+            path = NavigationPath()
+            updateNavigation()
+        }
+        .onAppear {
+            let navigation = BrowserNavigation.shared
+            navigation.back = { goBack() }
+            navigation.forward = { goForward() }
+            navigation.home = { selection = .home; searchText = "" }
+            navigation.search = { searchFocused = true }
+            navigation.startWatchingGestures()
+            updateNavigation()
+        }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { app.refresh() } label: {
@@ -307,6 +358,44 @@ struct BrowserView: View {
                 .help("Refresh (⌘R)")
             }
         }
+    }
+
+    private func goBack() {
+        if !path.isEmpty {
+            path.removeLast()
+        } else if isSearching {
+            searchText = ""
+        } else {
+            while let previous = earlierPages.popLast() {
+                guard previous != selection else { continue }
+                moving = .back
+                selection = previous
+                break
+            }
+        }
+        updateNavigation()
+    }
+
+    private func goForward() {
+        switch laterSteps.popLast() {
+        case .path(let later):
+            moving = .forward
+            path = later
+        case .page(let later):
+            guard later != selection else { return goForward() }
+            moving = .forward
+            selection = later
+        case nil:
+            break
+        }
+        updateNavigation()
+    }
+
+    private func updateNavigation() {
+        let navigation = BrowserNavigation.shared
+        let back = !path.isEmpty || isSearching || !earlierPages.isEmpty
+        if navigation.canGoBack != back { navigation.canGoBack = back }
+        if navigation.canGoForward != !laterSteps.isEmpty { navigation.canGoForward = !laterSteps.isEmpty }
     }
 
     @ViewBuilder
@@ -556,6 +645,8 @@ private struct PlaybackSettings: View {
     @AppStorage(Prefs.autoSkipIntro) private var autoSkipIntro = false
     @AppStorage(Prefs.keepOnTop) private var keepOnTop = false
     @AppStorage(Prefs.miniOpacity) private var miniOpacity = 1.0
+    @AppStorage(Prefs.subtitleSize) private var subtitleSize = SubtitleSize.medium.rawValue
+    @AppStorage(Prefs.menuBarControls) private var menuBarControls = true
 
     var body: some View {
         Form {
@@ -566,6 +657,9 @@ private struct PlaybackSettings: View {
                 Toggle("Play files directly when the Mac supports them", isOn: $directPlay)
                 Toggle("Play the next episode automatically", isOn: $autoplay)
                 Toggle("Skip intros automatically", isOn: $autoSkipIntro)
+                Picker("Subtitle size", selection: $subtitleSize) {
+                    ForEach(SubtitleSize.allCases) { Text($0.title).tag($0.rawValue) }
+                }
             } header: {
                 Text("Playback")
             } footer: {
@@ -579,10 +673,11 @@ private struct PlaybackSettings: View {
                     ForEach(PlayerController.miniOpacities, id: \.self) { Text(opacityTitle($0)).tag($0) }
                 }
                 Toggle("Hide the player window while in Picture in Picture", isOn: $hideDuringPiP)
+                Toggle("Show controls in the menu bar", isOn: $menuBarControls)
             } header: {
                 Text("Windows")
             } footer: {
-                Text("Picture in Picture always floats above other windows. The mini player can also let clicks through to the windows below it (⌃⌘L).")
+                Text("Picture in Picture always floats above other windows. The mini player can also let clicks through to the windows below it (⌃⌘L). The menu bar moon plays, pauses and sets the sleep timer without finding the window.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -598,12 +693,19 @@ private struct BedtimeSettings: View {
     @AppStorage(Prefs.stillWatching) private var stillWatching = 60
     @AppStorage(Prefs.bedtimeLook) private var bedtimeLook = true
     @AppStorage(Prefs.sleptThrough) private var sleptThrough = SleptThroughMode.ask.rawValue
+    @AppStorage(Prefs.sleepFadeMinutes) private var fadeMinutes = 3
+    @AppStorage(Prefs.hideSubtitlesWhenSleeping) private var hideSubtitles = false
 
     var body: some View {
         Form {
             Section("Sleep Timer") {
-                Toggle("Fade out the audio over the last minute", isOn: $sleepFade)
+                Toggle("Fade out the audio as the timer runs out", isOn: $sleepFade)
                 Toggle("Dim and warm the picture as the timer runs out", isOn: $bedtimeLook)
+                Picker("Fade the sound over the last", selection: $fadeMinutes) {
+                    ForEach(SleepTimer.fadeChoices, id: \.self) { Text($0 == 1 ? "1 minute" : "\($0) minutes").tag($0) }
+                }
+                .disabled(!sleepFade)
+                Toggle("Turn subtitles off when a sleep timer starts", isOn: $hideSubtitles)
                 Picker("When the timer ends", selection: $sleepAction) {
                     ForEach(SleepTimer.EndAction.allCases) { Text($0.title).tag($0.rawValue) }
                 }
@@ -713,6 +815,7 @@ private struct AccountSettings: View {
 /// A small card in the corner once a downloaded update is ready.
 private struct UpdateBanner: View {
     @ViewState private var dismissed: String?
+    @ViewState private var showingNotes = false
 
     var body: some View {
         if let version = Updater.shared.readyVersion, dismissed != version {
@@ -723,6 +826,10 @@ private struct UpdateBanner: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Pillowcast \(version) is ready").font(.headline)
                     Text("It installs when you quit.").font(.caption).foregroundStyle(.secondary)
+                }
+                if let notes = Updater.shared.releaseNotes {
+                    Button("What's New") { showingNotes.toggle() }
+                        .popover(isPresented: $showingNotes, arrowEdge: .top) { ReleaseNotesView(version: version, notes: notes) }
                 }
                 Button("Restart to Update") { Updater.shared.installAndRelaunch() }
                     .buttonStyle(.borderedProminent)
@@ -739,6 +846,39 @@ private struct UpdateBanner: View {
             .padding(20)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
+    }
+}
+
+/// The release's notes from GitHub, in a popover over the update banner.
+private struct ReleaseNotesView: View {
+    let version: String
+    let notes: String
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("What's new in \(version)").font(.headline)
+                ForEach(Array(notes.components(separatedBy: "\n").enumerated()), id: \.offset) { _, line in
+                    Text(Self.format(line))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(18)
+        }
+        .frame(width: 380)
+        .frame(maxHeight: 420)
+    }
+
+    /// One line of Markdown: headings in bold, list markers as bullets, inline links and emphasis kept.
+    private static func format(_ line: String) -> AttributedString {
+        var text = line.trimmingCharacters(in: .whitespaces)
+        var heading = false
+        while text.hasPrefix("#") { text.removeFirst(); heading = true }
+        text = text.trimmingCharacters(in: .whitespaces)
+        if text.hasPrefix("- ") || text.hasPrefix("* ") { text = "•  " + text.dropFirst(2) }
+        var result = (try? AttributedString(markdown: text)) ?? AttributedString(text)
+        if heading { result.font = .headline }
+        return result
     }
 }
 

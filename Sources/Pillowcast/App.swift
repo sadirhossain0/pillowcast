@@ -22,6 +22,10 @@ enum Prefs {
     static let keepOnTop = "keepPlayerOnTop"
     static let miniOpacity = "miniPlayerOpacity"
     static let autoUpdate = "updateAutomatically"
+    static let sleepFadeMinutes = "sleepFadeMinutes"
+    static let subtitleSize = "subtitleSize"
+    static let hideSubtitlesWhenSleeping = "hideSubtitlesWhenSleeping"
+    static let menuBarControls = "showMenuBarControls"
 
     /// The app used to be called Nightcap, with a different bundle ID and so a separate settings file.
     /// Copies those settings (Plex device ID, last server, preferences) over once.
@@ -53,6 +57,10 @@ enum Prefs {
             keepOnTop: false,
             miniOpacity: 1.0,
             autoUpdate: true,
+            sleepFadeMinutes: 3,
+            subtitleSize: 100,
+            hideSubtitlesWhenSleeping: false,
+            menuBarControls: true,
         ])
     }
 }
@@ -61,6 +69,7 @@ enum Prefs {
 struct PillowcastApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @ViewState private var model: AppModel
+    @AppStorage(Prefs.menuBarControls) private var menuBarControls = true
 
     init() {
         Prefs.migrateFromNightcap()
@@ -81,6 +90,7 @@ struct PillowcastApp: App {
         .handlesExternalEvents(matching: [])
         .commands {
             PlaybackCommands()
+            GoCommands()
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { Updater.shared.checkFromMenu() }
             }
@@ -103,6 +113,12 @@ struct PillowcastApp: App {
         .defaultSize(width: 1280, height: 720)
         .restorationBehavior(.disabled)
         .handlesExternalEvents(matching: [])
+
+        // Play, pause and the sleep timer from the menu bar, without finding the window in the dark.
+        MenuBarExtra("Pillowcast", systemImage: "moon.stars", isInserted: $menuBarControls) {
+            MenuBarControls()
+                .environment(model)
+        }
 
         Settings {
             SettingsView()

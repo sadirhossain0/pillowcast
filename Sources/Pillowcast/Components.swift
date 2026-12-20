@@ -400,6 +400,7 @@ struct ItemContextMenu: View {
             Button("Play Privately") { launcher.play(item, isPrivate: true) }
         }
         if item.type == "show" {
+            Button("Shuffle Episodes") { launcher.openWindow(value: PlayRequest.shuffle(item)) }
             let inMix = SleepMix.shared.contains(item)
             Button(inMix ? "Remove from Sleep Mix" : "Add to Sleep Mix") { SleepMix.shared.toggle(item) }
         }
