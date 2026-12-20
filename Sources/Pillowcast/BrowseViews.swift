@@ -20,6 +20,7 @@ struct RootView: View {
                 StatusView(message: loadingMessage).transition(.opacity)
             }
         }
+        .overlay(alignment: .bottomTrailing) { UpdateBanner() }
         .animation(.easeInOut(duration: 0.4), value: screen)
         .task {
             // A test launch (`--play-url`) only plays that URL and stays signed out,
@@ -540,6 +541,8 @@ struct SettingsView: View {
                 .tabItem { Label("Bedtime", systemImage: "moon.zzz") }
             AccountSettings()
                 .tabItem { Label("Account", systemImage: "person.crop.circle") }
+            UpdateSettings()
+                .tabItem { Label("Updates", systemImage: "arrow.down.circle") }
         }
         .frame(width: 540)
     }
@@ -702,5 +705,87 @@ private struct AccountSettings: View {
         }
         .formStyle(.grouped)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+// MARK: - Updates
+
+/// A small card in the corner once a downloaded update is ready.
+private struct UpdateBanner: View {
+    @ViewState private var dismissed: String?
+
+    var body: some View {
+        if let version = Updater.shared.readyVersion, dismissed != version {
+            HStack(spacing: 12) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(Theme.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Pillowcast \(version) is ready").font(.headline)
+                    Text("It installs when you quit.").font(.caption).foregroundStyle(.secondary)
+                }
+                Button("Restart to Update") { Updater.shared.installAndRelaunch() }
+                    .buttonStyle(.borderedProminent)
+                Button {
+                    dismissed = version
+                } label: {
+                    Image(systemName: "xmark")
+                }
+                .buttonStyle(.borderless)
+                .help("Hide until next time")
+            }
+            .padding(14)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+            .padding(20)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+}
+
+private struct UpdateSettings: View {
+    @AppStorage(Prefs.autoUpdate) private var autoUpdate = true
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Download and install updates automatically", isOn: $autoUpdate)
+                LabeledContent("Version", value: Updater.currentVersion)
+                HStack {
+                    Text(status)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if let version = Updater.shared.readyVersion {
+                        Button("Restart to Update to \(version)") { Updater.shared.installAndRelaunch() }
+                    } else {
+                        Button("Check Now") { Updater.shared.checkFromMenu() }
+                            .disabled(isBusy)
+                    }
+                }
+            } footer: {
+                Text("Pillowcast checks GitHub for a new version a few times a day, downloads it in the background, and installs it when you quit.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var isBusy: Bool {
+        switch Updater.shared.phase {
+        case .checking, .downloading: true
+        default: false
+        }
+    }
+
+    private var status: String {
+        switch Updater.shared.phase {
+        case .idle: "Not checked yet"
+        case .checking: "Checking…"
+        case .downloading(let version): "Downloading \(version)…"
+        case .ready(let version): "Version \(version) is ready"
+        case .upToDate: "Up to date"
+        case .failed(let message): message
+        }
     }
 }

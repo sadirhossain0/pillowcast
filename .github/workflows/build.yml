@@ -75,7 +75,12 @@ jobs:
           rm -f "$RUNNER_TEMP/pillowcast.p12"
           echo "PILLOWCAST_SIGNING_IDENTITY=Pillowcast" >> "$GITHUB_ENV"
       - name: Build Pillowcast.app
-        run: ./scripts/build.sh
+        env:
+          PILLOWCAST_BUILD: ${{ github.run_number }}
+        run: |
+          # A release tag (v1.2.3) sets the version that the updater compares.
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export PILLOWCAST_VERSION="${GITHUB_REF_NAME#v}"; fi
+          ./scripts/build.sh
       - name: Check the signature
         run: |
           codesign --verify --strict build/Pillowcast.app
@@ -87,6 +92,9 @@ jobs:
         with:
           name: Pillowcast-mac
           path: build/Pillowcast-mac.zip
+      - name: Test the updater
+        # Builds an old and a new version, and checks the old one installs the new one by itself.
+        run: ./scripts/test-update.sh
 
   test:
     name: Analyze, unit tests, and the app on Linux

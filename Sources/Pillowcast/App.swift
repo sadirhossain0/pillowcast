@@ -21,6 +21,7 @@ enum Prefs {
     static let sleptThrough = "sleptThroughEpisodes"
     static let keepOnTop = "keepPlayerOnTop"
     static let miniOpacity = "miniPlayerOpacity"
+    static let autoUpdate = "updateAutomatically"
 
     /// The app used to be called Nightcap, with a different bundle ID and so a separate settings file.
     /// Copies those settings (Plex device ID, last server, preferences) over once.
@@ -51,6 +52,7 @@ enum Prefs {
             sleptThrough: SleptThroughMode.ask.rawValue,
             keepOnTop: false,
             miniOpacity: 1.0,
+            autoUpdate: true,
         ])
     }
 }
@@ -79,6 +81,9 @@ struct PillowcastApp: App {
         .handlesExternalEvents(matching: [])
         .commands {
             PlaybackCommands()
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { Updater.shared.checkFromMenu() }
+            }
             CommandGroup(after: .toolbar) {
                 Button("Refresh") { model.refresh() }
                     .keyboardShortcut("r")
