@@ -310,16 +310,25 @@ class Updater extends ChangeNotifier {
 # Pillowcast didn't exit after all: leave it alone.
 if (\$app -and -not \$app.WaitForExit(60000)) { 'Pillowcast is still running.'; exit 0 }
 \$tmp = Join-Path ([IO.Path]::GetTempPath()) ('pillowcast-update-' + [guid]::NewGuid())
+\$failed = 0
 try {
-  Expand-Archive -LiteralPath ${q(zip)} -DestinationPath \$tmp -Force
+  # .NET's own unzip: Expand-Archive breaks when another PowerShell's module path leaks in.
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  [IO.Compression.ZipFile]::ExtractToDirectory(${q(zip)}, \$tmp)
   # /IS /IT: replace every file, even one whose size and time look unchanged.
   robocopy \$tmp ${q(installDir)} /E /IS /IT /R:3 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
   'robocopy finished with code ' + \$LASTEXITCODE
+  # robocopy codes 8 and up mean some files were not copied.
+  if (\$LASTEXITCODE -ge 8) { \$failed = 1 }
+} catch {
+  'The update could not be installed: ' + \$_
+  \$failed = 1
 } finally {
   Remove-Item -LiteralPath \$tmp -Recurse -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath ${q(stagingDir)} -Recurse -Force -ErrorAction SilentlyContinue
 }
 ${relaunch ? 'Start-Process -FilePath ${q(exe)}' : ''}
+exit \$failed
 ''';
   }
 }
