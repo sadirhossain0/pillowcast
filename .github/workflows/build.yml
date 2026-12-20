@@ -26,8 +26,61 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - name: Signing certificate
+        # macOS lets only the app that saved a Keychain item (the Plex sign-in) read it back, and
+        # tells apps apart by their signature. One fixed certificate makes every build the same app,
+        # so a new version doesn't ask for the keychain password again.
+        env:
+          P12_BASE64: ${{ secrets.MAC_SIGNING_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MAC_SIGNING_P12_PASSWORD }}
+        run: |
+          if [ -z "$P12_BASE64" ] || [ -z "$P12_PASSWORD" ]; then
+            if [ "${{ github.event_name }}" = "push" ]; then
+              echo "::error::The MAC_SIGNING_P12_BASE64 and MAC_SIGNING_P12_PASSWORD secrets are missing, so this Mac app couldn't be signed with the Pillowcast certificate."
+              exit 1
+            fi
+            # Without the secrets (a fork, or before they're added), sign with a throwaway certificate
+            # made here, so every pull request still runs the same import and signing steps.
+            echo "::warning::No Mac signing secrets here: this build is signed with a throwaway certificate and won't keep the keychain sign-in across versions."
+            cat > "$RUNNER_TEMP/cert.cnf" <<'CNF'
+          [ req ]
+          distinguished_name = dn
+          x509_extensions = ext
+          prompt = no
+          [ dn ]
+          CN = Pillowcast
+          [ ext ]
+          basicConstraints = critical, CA:FALSE
+          keyUsage = critical, digitalSignature
+          extendedKeyUsage = critical, codeSigning
+          CNF
+            openssl req -x509 -newkey rsa:2048 -nodes -days 2 -config "$RUNNER_TEMP/cert.cnf" \
+              -keyout "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/cert.pem" 2>/dev/null
+            P12_PASSWORD="$(openssl rand -hex 16)"
+            LEGACY=""; openssl pkcs12 -help 2>&1 | grep -q -- -legacy && LEGACY="-legacy"
+            openssl pkcs12 -export $LEGACY -inkey "$RUNNER_TEMP/key.pem" -in "$RUNNER_TEMP/cert.pem" -name Pillowcast \
+              -out "$RUNNER_TEMP/throwaway.p12" -passout "pass:$P12_PASSWORD"
+            P12_BASE64="$(base64 < "$RUNNER_TEMP/throwaway.p12")"
+            rm -f "$RUNNER_TEMP/key.pem" "$RUNNER_TEMP/throwaway.p12"
+          fi
+          KEYCHAIN="$RUNNER_TEMP/pillowcast.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 16)"
+          echo "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/pillowcast.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/pillowcast.p12" -k "$KEYCHAIN" -f pkcs12 -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/pillowcast.p12"
+          echo "PILLOWCAST_SIGNING_IDENTITY=Pillowcast" >> "$GITHUB_ENV"
       - name: Build Pillowcast.app
         run: ./scripts/build.sh
+      - name: Check the signature
+        run: |
+          codesign --verify --strict build/Pillowcast.app
+          codesign -dvv build/Pillowcast.app 2>&1 | grep -E "^(Identifier|Authority|Signature)="
+          codesign -d -r- build/Pillowcast.app 2>&1 | grep designated
       - name: Zip
         run: cd build && ditto -c -k --keepParent Pillowcast.app Pillowcast-mac.zip
       - uses: actions/upload-artifact@v4
