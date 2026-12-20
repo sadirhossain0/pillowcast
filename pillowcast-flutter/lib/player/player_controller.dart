@@ -38,6 +38,11 @@ class PlayerRegistry {
   }
 }
 
+/// mpv's audio output, from `--dart-define=PILLOWCAST_AO=null` (CI's Linux machines). They have
+/// no sound server, and there mpv's PipeWire output sometimes never finishes starting: the video
+/// then says it's playing but never moves.
+const _testAO = String.fromEnvironment('PILLOWCAST_AO');
+
 /// Plays one video at a time from Plex, with the sleep timer and everything around falling asleep.
 class PlayerController extends ChangeNotifier {
   PlayerController(this.app, {Player? player}) : player = player ??
@@ -119,12 +124,18 @@ class PlayerController extends ChangeNotifier {
   final _mixRecent = <String>[];
   bool _tracksApplied = false;
   int _loadToken = 0;
+  Future<void> _configured = Future.value();
+  /// mpv's latest "AO:" and "VO:" messages, in debug builds: null means it hasn't got sound or
+  /// picture going yet.
+  String? audioOutputLog, videoOutputLog;
 
   double get idleSeconds => Activity.idleSeconds;
   bool get hasVideo => item != null || title.isNotEmpty;
 
   void _setUp() {
     PlayerRegistry.current = this;
+    final native = player.platform;
+    if (_testAO.isNotEmpty && native is NativePlayer) _configured = native.setProperty('ao', _testAO).catchError((_) {});
     _applyVolume();
     _subs.add(player.stream.playing.listen(_playingChanged));
     _subs.add(player.stream.buffering.listen((b) {
@@ -146,8 +157,11 @@ class PlayerController extends ChangeNotifier {
     _subs.add(player.stream.error.listen(_playerError));
     if (kDebugMode) {
       _subs.add(player.stream.log.listen((l) {
-        recentLog.add('[${l.level}] ${l.prefix}: ${l.text.trim()}');
+        final text = l.text.trim();
+        recentLog.add('[${l.level}] ${l.prefix}: $text');
         if (recentLog.length > 60) recentLog.removeAt(0);
+        if (text.startsWith('AO:')) audioOutputLog = text;
+        if (text.startsWith('VO:')) videoOutputLog = text;
       }));
     }
     _subs.add(player.stream.tracks.listen((_) => _applyTrackChoice()));
@@ -263,6 +277,7 @@ class PlayerController extends ChangeNotifier {
     _pendingSeek = resumeAt > 3 ? resumeAt : null;
     final token = ++_loadToken;
     _notify();
+    await _configured;
     await player.open(
       Media(url, httpHeaders: headers.isEmpty ? null : headers, start: resumeAt > 3 ? Duration(milliseconds: (resumeAt * 1000).round()) : null),
       play: true,
