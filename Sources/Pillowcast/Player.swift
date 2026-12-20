@@ -538,6 +538,20 @@ final class PlayerController {
         } else {
             url = server.transcodeURL(ratingKey: item.ratingKey, session: sessionID, quality: quality)
             isTranscoding = true
+            // Ask the server first, so a refusal shows Plex's reason rather than AVPlayer's vague error.
+            let session = sessionID
+            let ratingKey = item.ratingKey
+            isBuffering = true
+            Task { [weak self] in
+                let refusal = await server.transcodeRefusal(ratingKey: ratingKey, session: session, quality: quality)
+                guard let self, !self.isShutDown, self.sessionID == session else { return }
+                if let refusal {
+                    self.fail(refusal)
+                } else {
+                    self.startPlayback(url: url, headers: server.streamHeaders(session: session), resumeAt: position)
+                }
+            }
+            return
         }
         startPlayback(url: url, headers: server.streamHeaders(session: sessionID), resumeAt: position)
     }
@@ -620,7 +634,7 @@ final class PlayerController {
                 startStream(at: currentTime)
                 return
             }
-            fail(error?.localizedDescription ?? "This video couldn't be played.")
+            fail(playbackFailureMessage(error))
         default:
             break
         }
@@ -633,6 +647,15 @@ final class PlayerController {
         window.contentAspectRatio = size
         let width = window.frame.width
         window.setContentSize(NSSize(width: width, height: (width * size.height / size.width).rounded()))
+    }
+
+    /// AVPlayer's own message ("resource unavailable") hides why a stream failed: add what the server answered.
+    private func playbackFailureMessage(_ error: Error?) -> String {
+        let base = error?.localizedDescription ?? "This video couldn't be played."
+        guard let event = player.currentItem?.errorLog()?.events.last(where: { $0.errorStatusCode >= 400 }),
+              event.errorStatusCode < 600
+        else { return base }
+        return "\(base) (your Plex server answered HTTP \(event.errorStatusCode))"
     }
 
     private func fail(_ message: String) {
