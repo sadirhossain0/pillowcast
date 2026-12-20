@@ -307,13 +307,14 @@ class Updater extends ChangeNotifier {
     return '''
 \$ErrorActionPreference = 'Continue'
 \$app = Get-Process -Id $pid -ErrorAction SilentlyContinue
-if (\$app) { \$null = \$app.WaitForExit(60000) }
 # Pillowcast didn't exit after all: leave it alone.
-if (Get-Process -Id $pid -ErrorAction SilentlyContinue) { exit 0 }
+if (\$app -and -not \$app.WaitForExit(60000)) { 'Pillowcast is still running.'; exit 0 }
 \$tmp = Join-Path ([IO.Path]::GetTempPath()) ('pillowcast-update-' + [guid]::NewGuid())
 try {
   Expand-Archive -LiteralPath ${q(zip)} -DestinationPath \$tmp -Force
-  robocopy \$tmp ${q(installDir)} /E /R:3 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+  # /IS /IT: replace every file, even one whose size and time look unchanged.
+  robocopy \$tmp ${q(installDir)} /E /IS /IT /R:3 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+  'robocopy finished with code ' + \$LASTEXITCODE
 } finally {
   Remove-Item -LiteralPath \$tmp -Recurse -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath ${q(stagingDir)} -Recurse -Force -ErrorAction SilentlyContinue
