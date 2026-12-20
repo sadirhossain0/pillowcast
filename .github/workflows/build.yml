@@ -3,8 +3,9 @@ name: Build and test
 # Every push and pull request builds Pillowcast for Mac, Windows, Android phones and Android TV,
 # runs the tests, and plays real video in the app on Linux, Windows and two Android emulators
 # (a phone and a TV) against a fake Plex server. The apps and screenshots are kept as artifacts.
-# Pushing a tag such as v1.0.0 also publishes the three apps as a GitHub Release, once every
-# test has passed. The download buttons in the README point at the latest release.
+# Pushing a tag such as v1.0.0 also publishes the apps as a GitHub Release, once every test has
+# passed. So does "Run workflow" (Actions tab) with a version such as 1.0.1, which creates the tag
+# itself. The download buttons in the README point at the latest release.
 
 on:
   push:
@@ -12,13 +13,21 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Publish a release: the version, such as 1.0.1 (creates the tag v1.0.1). Leave empty to only build and test.'
+        required: false
+        default: ''
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A release started by hand doesn't get cancelled by a push to main.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 env:
   FLUTTER_VERSION: 3.50.3
+  # The release this run publishes: a pushed tag such as v1.2.3, or the version asked for when started by hand.
+  RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || (github.event_name == 'workflow_dispatch' && inputs.release_version != '' && format('v{0}', inputs.release_version) || '') }}
 
 jobs:
   mac:
@@ -79,7 +88,10 @@ jobs:
           PILLOWCAST_BUILD: ${{ github.run_number }}
         run: |
           # A release tag (v1.2.3) sets the version that the updater compares.
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export PILLOWCAST_VERSION="${GITHUB_REF_NAME#v}"; fi
+          if [[ -n "$RELEASE_TAG" ]]; then
+            [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Release versions look like 1.2.3, not ${RELEASE_TAG#v}"; exit 1; }
+            export PILLOWCAST_VERSION="${RELEASE_TAG#v}"
+          fi
           for target in "arm64 apple-silicon" "x86_64 intel"; do
             set -- $target
             PILLOWCAST_ARCH=$1 ./scripts/build.sh
@@ -152,7 +164,7 @@ jobs:
         # A release tag (v1.2.3) sets the version that the updater compares.
         run: |
           NAME_ARG=""
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then NAME_ARG="--build-name=${GITHUB_REF_NAME#v}"; fi
+          if [[ -n "$RELEASE_TAG" ]]; then NAME_ARG="--build-name=${RELEASE_TAG#v}"; fi
           flutter build windows --release --build-number=${{ github.run_number }} $NAME_ARG
       - name: Zip
         shell: pwsh
@@ -211,7 +223,7 @@ jobs:
         # A release tag (v1.2.3) sets the version name the phone shows.
         run: |
           NAME_ARG=""
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then NAME_ARG="--build-name=${GITHUB_REF_NAME#v}"; fi
+          if [[ -n "$RELEASE_TAG" ]]; then NAME_ARG="--build-name=${RELEASE_TAG#v}"; fi
           flutter build apk --release --build-number=${{ github.run_number }} $NAME_ARG
       - name: Check the signature
         run: |
@@ -286,7 +298,7 @@ jobs:
 
   release:
     name: Publish the release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_version != '')
     needs: [mac, test, windows, android, android-emulator]
     runs-on: ubuntu-latest
     permissions:
@@ -302,7 +314,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -l dist
-          gh release create "$GITHUB_REF_NAME" \
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a release version: $RELEASE_TAG"; exit 1; }
+          # For a release started by hand this also creates the tag, on the commit that was built.
+          gh release create "$RELEASE_TAG" \
             dist/Pillowcast-mac-apple-silicon.dmg dist/Pillowcast-mac-intel.dmg \
             dist/Pillowcast-windows.zip dist/Pillowcast-android.apk \
-            --repo "$GITHUB_REPOSITORY" --title "Pillowcast ${GITHUB_REF_NAME#v}" --generate-notes
+            --target "$GITHUB_SHA" \
+            --repo "$GITHUB_REPOSITORY" --title "Pillowcast ${RELEASE_TAG#v}" --generate-notes
