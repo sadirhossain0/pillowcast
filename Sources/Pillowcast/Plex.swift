@@ -35,6 +35,11 @@ enum PlexIdentity {
         return "\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"
     }()
 
+    /// The platform named when asking for a converted stream. Plex picks its conversion settings
+    /// by platform and has none for "macOS", so it answered those requests with 400 Bad Request.
+    /// The tvOS profile suits AVPlayer: HLS with H.264, and AAC, AC3 or E-AC3 sound copied as is.
+    static let streamingPlatform = "tvOS"
+
     static var headers: [String: String] {
         [
             "Accept": "application/json",
@@ -1104,7 +1109,10 @@ struct PlexServer: Hashable, Sendable {
             "/video/:/transcode/universal/decision",
             transcodeQuery(ratingKey: ratingKey, session: session, quality: quality)
         )
-        let request = HTTP.request(target, token: token, extraHeaders: ["X-Plex-Session-Identifier": session])
+        let request = HTTP.request(target, token: token, extraHeaders: [
+            "X-Plex-Session-Identifier": session,
+            "X-Plex-Platform": PlexIdentity.streamingPlatform,
+        ])
         // A refusal can come with an HTTP error status, and its body still says why, so read it either way.
         guard let (data, response) = try? await HTTP.session.data(for: request),
               let status = (response as? HTTPURLResponse)?.statusCode
@@ -1147,7 +1155,7 @@ struct PlexServer: Hashable, Sendable {
             ("X-Plex-Client-Identifier", PlexIdentity.clientIdentifier),
             ("X-Plex-Product", PlexIdentity.product),
             ("X-Plex-Version", PlexIdentity.version),
-            ("X-Plex-Platform", "Chrome"),
+            ("X-Plex-Platform", PlexIdentity.streamingPlatform),
             ("X-Plex-Device", "Mac"),
         ]
         if let bitrate = quality.maxBitrate {
@@ -1166,6 +1174,7 @@ struct PlexServer: Hashable, Sendable {
         var headers = PlexIdentity.headers
         headers["X-Plex-Token"] = token
         headers["X-Plex-Session-Identifier"] = session
+        headers["X-Plex-Platform"] = PlexIdentity.streamingPlatform
         headers.removeValue(forKey: "Accept")
         return headers
     }
