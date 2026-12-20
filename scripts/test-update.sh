@@ -20,8 +20,8 @@ trap cleanup EXIT
 echo "Building the new version (99.0.0)…"
 PILLOWCAST_VERSION=99.0.0 ./scripts/build.sh >/dev/null
 # The updater asks for the download made for this kind of Mac.
-if [[ "$(uname -m)" == arm64 ]]; then ASSET=Pillowcast-mac-apple-silicon.zip; else ASSET=Pillowcast-mac-intel.zip; fi
-ditto -c -k --keepParent build/Pillowcast.app "$WORK/$ASSET"
+if [[ "$(uname -m)" == arm64 ]]; then ASSET=Pillowcast-mac-apple-silicon.dmg; else ASSET=Pillowcast-mac-intel.dmg; fi
+./scripts/make-dmg.sh build/Pillowcast.app "$WORK/$ASSET" >/dev/null
 SHA="$(shasum -a 256 "$WORK/$ASSET" | cut -d' ' -f1)"
 
 echo "Building the old version (0.0.1)…"

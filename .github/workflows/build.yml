@@ -88,14 +88,14 @@ jobs:
             codesign --verify --strict build/Pillowcast.app
             codesign -dvv build/Pillowcast.app 2>&1 | grep -E "^(Identifier|Authority|Format)="
             codesign -d -r- build/Pillowcast.app 2>&1 | grep designated
-            (cd build && ditto -c -k --keepParent Pillowcast.app "Pillowcast-mac-$2.zip")
+            ./scripts/make-dmg.sh build/Pillowcast.app "build/Pillowcast-mac-$2.dmg"
           done
       - uses: actions/upload-artifact@v4
         with:
           name: Pillowcast-mac
           path: |
-            build/Pillowcast-mac-apple-silicon.zip
-            build/Pillowcast-mac-intel.zip
+            build/Pillowcast-mac-apple-silicon.dmg
+            build/Pillowcast-mac-intel.dmg
       - name: Test the updater
         # Builds an old and a new version, and checks the old one installs the new one by itself.
         run: ./scripts/test-update.sh
@@ -303,6 +303,6 @@ jobs:
         run: |
           ls -l dist
           gh release create "$GITHUB_REF_NAME" \
-            dist/Pillowcast-mac-apple-silicon.zip dist/Pillowcast-mac-intel.zip \
+            dist/Pillowcast-mac-apple-silicon.dmg dist/Pillowcast-mac-intel.dmg \
             dist/Pillowcast-windows.zip dist/Pillowcast-android.apk \
             --repo "$GITHUB_REPOSITORY" --title "Pillowcast ${GITHUB_REF_NAME#v}" --generate-notes

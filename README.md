@@ -13,8 +13,8 @@ For Mac, Windows, Android and Android TV.
 [![Latest release](https://img.shields.io/github/v/release/sadirhossain0/pillowcast?label=release&color=8b7cf6)](https://github.com/sadirhossain0/pillowcast/releases/latest)
 ![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Android%20%7C%20Android%20TV-4b4470)
 
-[<img src="https://img.shields.io/badge/Mac-Apple%20Silicon-1f1b2e?style=for-the-badge&logo=apple&logoColor=white" alt="Download for Mac with Apple Silicon">](https://github.com/sadirhossain0/pillowcast/releases/latest/download/Pillowcast-mac-apple-silicon.zip)
-[<img src="https://img.shields.io/badge/Mac-Intel-1f1b2e?style=for-the-badge&logo=apple&logoColor=white" alt="Download for Mac with Intel">](https://github.com/sadirhossain0/pillowcast/releases/latest/download/Pillowcast-mac-intel.zip)
+[<img src="https://img.shields.io/badge/Mac-Apple%20Silicon-1f1b2e?style=for-the-badge&logo=apple&logoColor=white" alt="Download for Mac with Apple Silicon">](https://github.com/sadirhossain0/pillowcast/releases/latest/download/Pillowcast-mac-apple-silicon.dmg)
+[<img src="https://img.shields.io/badge/Mac-Intel-1f1b2e?style=for-the-badge&logo=apple&logoColor=white" alt="Download for Mac with Intel">](https://github.com/sadirhossain0/pillowcast/releases/latest/download/Pillowcast-mac-intel.dmg)
 [<img src="https://img.shields.io/badge/Download-Windows-1f1b2e?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows">](https://github.com/sadirhossain0/pillowcast/releases/latest/download/Pillowcast-windows.zip)
 [<img src="https://img.shields.io/badge/Download-Android%20%26%20TV-1f1b2e?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android and Android TV">](https://github.com/sadirhossain0/pillowcast/releases/latest/download/Pillowcast-android.apk)
 
@@ -88,7 +88,7 @@ The Mac app is native Swift (`Sources/`). Windows, Android and Android TV share 
 
 Download from the [latest release](https://github.com/sadirhossain0/pillowcast/releases/latest).
 
-**Mac** (macOS 15 or later). Download **Apple Silicon** for a Mac with an M-series chip, or **Intel** for an older one (Apple menu → About This Mac shows which). Unzip it and move Pillowcast to Applications. The app isn't notarized by Apple, so the first time, open it, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
+**Mac** (macOS 15 or later). Download **Apple Silicon** for a Mac with an M-series chip, or **Intel** for an older one (Apple menu → About This Mac shows which). Open the disk image and drag Pillowcast onto Applications. The app isn't notarized by Apple, so the first time, open it, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
 
 **Windows** (64-bit). Unzip `Pillowcast-windows.zip` anywhere and run `pillowcast.exe`. Windows SmartScreen may warn that the app isn't signed: click **More info → Run anyway**.
 
