@@ -1,3 +1,4 @@
+import 'bedtime.dart';
 import 'plex_models.dart';
 import 'sleep_timer.dart';
 
@@ -12,6 +13,8 @@ class PlayRequest {
   /// A stream to play without Plex (tests and the demo).
   final String? testURL;
   final bool sleepMix;
+  /// Random episodes of this one show, one after another (a one-show Sleep Mix).
+  final MixShow? shuffleShow;
   final bool isPrivate;
   final int? sleepMinutes;
   final int? sleepAfterEpisodes;
@@ -24,6 +27,7 @@ class PlayRequest {
     this.playlistKey,
     this.testURL,
     this.sleepMix = false,
+    this.shuffleShow,
     this.isPrivate = false,
     this.sleepMinutes,
     this.sleepAfterEpisodes,

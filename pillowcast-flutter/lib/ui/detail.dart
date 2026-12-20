@@ -218,6 +218,22 @@ class _DetailScreenState extends State<DetailScreen> {
             onPressed: () => app.setWatched(item, !item.isWatched),
           ),
         if (item.type == 'show')
+          SecondaryButton(
+            icon: Icons.shuffle_rounded,
+            label: 'Shuffle',
+            // Random episodes of this show, one after another, played privately like the Sleep Mix.
+            onPressed: () => play(
+              context,
+              PlayRequest(
+                ratingKey: item.ratingKey,
+                serverID: item.serverID,
+                resume: false,
+                isPrivate: true,
+                shuffleShow: MixShow(serverID: item.serverID, ratingKey: item.ratingKey, title: item.title, thumb: item.thumb),
+              ),
+            ),
+          ),
+        if (item.type == 'show')
           ListenableBuilder(
             listenable: mix,
             builder: (_, _) => SecondaryButton(

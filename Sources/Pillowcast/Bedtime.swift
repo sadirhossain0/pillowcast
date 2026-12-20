@@ -258,6 +258,15 @@ final class SleepMix {
 }
 
 extension PlayRequest {
+    /// Random episodes of one show, one after another.
+    static func shuffle(_ show: PlexItem) -> PlayRequest {
+        var request = PlayRequest(ratingKey: show.ratingKey, serverID: show.serverID)
+        request.shuffleShow = MixShow(serverID: show.serverID, ratingKey: show.ratingKey, title: show.title, thumb: show.thumb)
+        // Like the Sleep Mix: random episodes don't touch watch history or Continue Watching.
+        request.isPrivate = true
+        return request
+    }
+
     static func sleepMix(minutes: Int) -> PlayRequest {
         var request = PlayRequest(ratingKey: "sleep-mix", resume: false)
         request.sleepMix = true

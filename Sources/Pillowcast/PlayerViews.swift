@@ -24,6 +24,13 @@ struct PlayerWindowView: View {
 
             PlayerLayerView(controller: controller)
 
+            // "Dim Screen": the picture goes dark while the sound plays on.
+            if controller.isScreenDimmed {
+                Color.black
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+
             // Clicks on the picture: one toggles play, two toggles full screen. Dragging moves the window.
             Color.clear
                 .contentShape(Rectangle())
@@ -84,6 +91,7 @@ struct PlayerWindowView: View {
         .animation(.easeInOut(duration: 0.25), value: controller.upNextSecondsLeft != nil)
         .animation(.easeInOut(duration: 0.2), value: controller.activeMarker)
         .animation(Theme.spring, value: controller.toast)
+        .animation(.easeInOut(duration: 0.6), value: controller.isScreenDimmed)
         .background(WindowAccessor { controller.bind(window: $0) })
         .onContinuousHover { phase in
             switch phase {
@@ -529,7 +537,7 @@ struct SleepTimerMenuContent: View {
 
         if timer.mode == .countdown {
             Divider()
-            Button("Add 10 Minutes") { timer.extend(minutes: 10) }
+            Button("Add \(SleepTimer.snoozeMinutes) Minutes") { timer.extend(minutes: SleepTimer.snoozeMinutes) }
         }
 
         Divider()
@@ -649,9 +657,9 @@ struct SleepBanners: View {
             } else if lastMinute {
                 HStack(spacing: 12) {
                     Image(systemName: "moon.zzz.fill").foregroundStyle(Theme.accent)
-                    Text("Pausing in \(Int(timer.remaining.rounded(.up)))s")
+                    Text("Pausing in \(formatTime(timer.remaining.rounded(.up)))")
                         .monospacedDigit()
-                    Button("+10 min") { timer.extend(minutes: 10) }
+                    Button("+\(SleepTimer.snoozeMinutes) min") { timer.extend(minutes: SleepTimer.snoozeMinutes) }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
                     if !compact {
@@ -703,6 +711,10 @@ struct SleepBanners: View {
                     Label(compact ? "Play" : "Keep Watching", systemImage: "play.fill")
                 }
                 .buttonStyle(.borderedProminent)
+                Button { controller.snooze() } label: {
+                    Label("+\(SleepTimer.snoozeMinutes) min", systemImage: "moon.zzz")
+                }
+                .help("Play on, and pause again in \(SleepTimer.snoozeMinutes) minutes")
             }
             .controlSize(compact ? .small : .large)
             .padding(.top, compact ? 0 : 4)
@@ -1116,6 +1128,12 @@ struct PlaybackCommands: Commands {
             Button("Mute") { player?.isMuted.toggle() }
                 .keyboardShortcut("m", modifiers: [])
                 .disabled(player == nil)
+            Toggle("Dim Screen", isOn: Binding(
+                get: { player?.isScreenDimmed ?? false },
+                set: { _ in player?.toggleScreenDimmed() }
+            ))
+            .keyboardShortcut("d", modifiers: [])
+            .disabled(player == nil)
 
             Divider()
 
@@ -1151,6 +1169,8 @@ struct PlaybackCommands: Commands {
 
             if let player {
                 Menu("Sleep Timer") { SleepTimerMenuContent(timer: player.sleepTimer) }
+                Button("Snooze: \(SleepTimer.snoozeMinutes) More Minutes") { player.snooze() }
+                    .keyboardShortcut("z", modifiers: [])
                 Toggle("Autoplay Next Episode", isOn: Binding(
                     get: { player.autoplayNext },
                     set: { player.autoplayNext = $0 }

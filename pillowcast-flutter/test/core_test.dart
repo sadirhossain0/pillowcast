@@ -197,6 +197,24 @@ void main() {
       t.dispose();
     });
 
+    test('the fade length comes from Settings, and starting the timer is announced', () async {
+      expect(SleepTimer.fadeDuration, 180);
+      Prefs.instance.setInt(Prefs.sleepFadeMinutes, 10);
+      expect(SleepTimer.fadeDuration, 600);
+      final t = SleepTimer(tick: const Duration(hours: 1));
+      var starts = 0;
+      t.onStart = () => starts++;
+      t.start(30);
+      t.startEndOfItem(1);
+      t.extend(SleepTimer.snoozeMinutes); // From "stop after", this starts a countdown.
+      expect(starts, 3);
+      expect(t.remaining, SleepTimer.snoozeMinutes * 60);
+      t.extend(SleepTimer.snoozeMinutes); // Adding to a countdown isn't a new start.
+      expect(starts, 3);
+      expect(t.remaining, 2 * SleepTimer.snoozeMinutes * 60);
+      t.dispose();
+    });
+
     test('link commands drive the timer', () {
       final t = SleepTimer();
       const SleepMinutes(20).apply(t);

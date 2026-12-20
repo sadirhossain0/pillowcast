@@ -418,6 +418,8 @@ class PlexServer {
       ('directStream', '1'),
       ('directStreamAudio', '1'),
       ('subtitles', 'auto'),
+      // Used when the server burns subtitles into the picture.
+      ('subtitleSize', '${Prefs.instance.getInt(Prefs.subtitleSize)}'),
       ('audioBoost', '100'),
       ('location', isLocal ? 'lan' : 'wan'),
       ('session', session),

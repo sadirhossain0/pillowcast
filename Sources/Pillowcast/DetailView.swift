@@ -252,6 +252,12 @@ struct ItemDetailView: View {
             }
 
             if shown.type == "show" {
+                Button { openWindow(value: PlayRequest.shuffle(shown)) } label: {
+                    Image(systemName: "shuffle")
+                }
+                .buttonStyle(PillButtonStyle())
+                .help("Shuffle: random episodes of this show, one after another")
+
                 let inMix = SleepMix.shared.contains(shown)
                 Button { withAnimation(Theme.spring) { SleepMix.shared.toggle(shown) } } label: {
                     Image(systemName: inMix ? "moon.stars.fill" : "moon.stars")

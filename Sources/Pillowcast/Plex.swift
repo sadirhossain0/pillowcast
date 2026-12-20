@@ -882,6 +882,26 @@ enum PlexTV {
 
 // MARK: - Streaming quality
 
+/// How big Plex draws subtitles into the picture (the server burns them in, so size is the style it offers).
+enum SubtitleSize: Int, CaseIterable, Identifiable {
+    case small = 75, medium = 100, large = 125, larger = 150, huge = 200
+
+    var id: Int { rawValue }
+    var title: String {
+        switch self {
+        case .small: "Small"
+        case .medium: "Medium"
+        case .large: "Large"
+        case .larger: "Larger"
+        case .huge: "Huge"
+        }
+    }
+
+    static var current: SubtitleSize {
+        SubtitleSize(rawValue: UserDefaults.standard.integer(forKey: Prefs.subtitleSize)) ?? .medium
+    }
+}
+
 enum StreamQuality: String, CaseIterable, Identifiable {
     case original, mbps20, mbps12, mbps8, mbps4, mbps2
 
@@ -1147,7 +1167,7 @@ struct PlexServer: Hashable, Sendable {
             ("directStream", "1"),
             ("directStreamAudio", "1"),
             ("subtitles", "burn"),
-            ("subtitleSize", "100"),
+            ("subtitleSize", "\(SubtitleSize.current.rawValue)"),
             ("audioBoost", "100"),
             ("location", isLocal ? "lan" : "wan"),
             ("session", session),

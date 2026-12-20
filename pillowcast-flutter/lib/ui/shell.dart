@@ -297,6 +297,10 @@ class _UpdateBannerState extends State<UpdateBanner> {
                     style: const TextStyle(color: AppTheme.subtle, fontSize: 12)),
               ]),
               const SizedBox(width: 16),
+              if (updater.releaseNotes != null) ...[
+                TextButton(onPressed: () => showReleaseNotes(context, version, updater.releaseNotes!), child: const Text("What's New")),
+                const SizedBox(width: 4),
+              ],
               FilledButton(onPressed: updater.install, child: Text(windows ? 'Restart to Update' : 'Install')),
               IconButton(
                 tooltip: 'Hide until next time',
@@ -309,4 +313,48 @@ class _UpdateBannerState extends State<UpdateBanner> {
       ),
     );
   }
+}
+
+/// The release's notes from GitHub: headings in bold, list items as bullets, the rest as written.
+Future<void> showReleaseNotes(BuildContext context, String version, String notes) => showDialog(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text("What's new in $version"),
+        content: SizedBox(
+          width: 460,
+          child: SingleChildScrollView(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              for (final line in releaseNoteLines(notes))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(line.text, style: TextStyle(fontWeight: line.heading ? FontWeight.w700 : FontWeight.w400)),
+                ),
+            ]),
+          ),
+        ),
+        actions: [TextButton(autofocus: true, onPressed: () => Navigator.pop(c), child: const Text('Close'))],
+      ),
+    );
+
+/// Markdown release notes as plain lines: "#" headings flagged, "- " and "* " items as bullets,
+/// **bold**, `code` and [links](…) reduced to their text.
+List<({String text, bool heading})> releaseNoteLines(String notes) {
+  final lines = <({String text, bool heading})>[];
+  for (var line in notes.split('\n')) {
+    line = line.trim();
+    if (line.isEmpty) continue;
+    var heading = false;
+    if (line.startsWith('#')) {
+      heading = true;
+      line = line.replaceFirst(RegExp(r'^#+\s*'), '');
+    } else if (line.startsWith('- ') || line.startsWith('* ')) {
+      line = '•  ${line.substring(2)}';
+    }
+    line = line
+        .replaceAllMapped(RegExp(r'\[([^\]]+)\]\([^)]*\)'), (m) => m[1]!)
+        .replaceAll('**', '')
+        .replaceAll('`', '');
+    lines.add((text: line, heading: heading));
+  }
+  return lines;
 }

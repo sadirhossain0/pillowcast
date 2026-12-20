@@ -24,6 +24,8 @@ final class Updater {
     }
 
     private(set) var phase: Phase = .idle
+    /// What's new in the update that is downloading or ready: the release's notes from GitHub (Markdown).
+    private(set) var releaseNotes: String?
     @ObservationIgnored private var stagedApp: URL?
     @ObservationIgnored private var stagingDir: URL?
     @ObservationIgnored private var timer: Timer?
@@ -112,6 +114,7 @@ final class Updater {
                 phase = .upToDate
                 return
             }
+            releaseNotes = release.notes
             phase = .downloading(version: release.version)
             let (dir, app) = try await Self.download(release)
             stagingDir.map { try? FileManager.default.removeItem(at: $0) }
@@ -127,6 +130,7 @@ final class Updater {
         let version: String
         let download: URL
         let sha256: String?
+        let notes: String?
     }
 
     enum UpdateError: LocalizedError {
@@ -156,7 +160,8 @@ final class Updater {
         let digest = (asset["digest"] as? String).flatMap { value -> String? in
             value.hasPrefix("sha256:") ? String(value.dropFirst("sha256:".count)).lowercased() : nil
         }
-        return Release(version: normalized(tag), download: download, sha256: digest)
+        let body = (json["body"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Release(version: normalized(tag), download: download, sha256: digest, notes: body?.isEmpty == false ? body : nil)
     }
 
     /// Downloads and unpacks the release, and checks it before it can be installed.
@@ -263,6 +268,11 @@ final class Updater {
         let alert = NSAlert()
         alert.messageText = "Pillowcast \(version) is ready"
         alert.informativeText = "Restart now to start using it, or keep watching: it installs when you quit Pillowcast."
+        if let notes = releaseNotes {
+            let plain = (try? AttributedString(markdown: notes, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+                .map { String($0.characters) } ?? notes
+            alert.informativeText += "\n\nWhat's new:\n" + (plain.count > 900 ? plain.prefix(900) + "…" : plain)
+        }
         alert.addButton(withTitle: "Restart Now")
         alert.addButton(withTitle: "Later")
         if alert.runModal() == .alertFirstButtonReturn { installAndRelaunch() }

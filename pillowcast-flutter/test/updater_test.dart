@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pillowcast/core/prefs.dart';
 import 'package:pillowcast/core/updater.dart';
+import 'package:pillowcast/ui/shell.dart' show releaseNoteLines;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// A stand-in for GitHub: the "latest release" answer and one download.
@@ -91,6 +92,20 @@ void main() {
       expect(release.version, '1.2.3');
       expect(release.download.toString(), 'https://example.com/apk');
       expect(release.sha256, 'abc');
+      expect(release.notes, isNull);
+      final withNotes = Updater.parseRelease({
+        'tag_name': 'v1.2.4',
+        'body': '  ## Fixes\n- Subtitles   ',
+        'assets': [
+          {'name': 'Pillowcast-android.apk', 'browser_download_url': 'https://example.com/apk'},
+        ],
+      }, 'Pillowcast-android.apk')!;
+      expect(withNotes.notes, '## Fixes\n- Subtitles');
+      expect(releaseNoteLines('${withNotes.notes!}\n\nSee **[the docs](https://x)** and `code`.'), [
+        (text: 'Fixes', heading: true),
+        (text: '•  Subtitles', heading: false),
+        (text: 'See the docs and code.', heading: false),
+      ]);
       expect(Updater.parseRelease({'tag_name': 'v1', 'assets': []}, 'Pillowcast-android.apk'), isNull);
     });
   });

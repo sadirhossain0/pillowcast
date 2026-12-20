@@ -28,6 +28,10 @@ class Prefs extends ChangeNotifier {
   static const sleepMixMinutes = 'sleepMixMinutes';
   static const hardwareVideo = 'hardwareVideo';
   static const autoUpdate = 'updateAutomatically';
+  static const sleepFadeMinutes = 'sleepFadeMinutes';
+  static const subtitleSize = 'subtitleSize';
+  static const subtitleBackground = 'subtitleBackground';
+  static const hideSubtitlesWhenSleeping = 'hideSubtitlesWhenSleeping';
 
   static const _defaults = <String, Object>{
     quality: 'original',
@@ -44,6 +48,10 @@ class Prefs extends ChangeNotifier {
     autoPiP: true,
     hardwareVideo: true,
     sleepMixMinutes: 60,
+    sleepFadeMinutes: 3,
+    subtitleSize: 100,
+    subtitleBackground: 'shadow',
+    hideSubtitlesWhenSleeping: false,
     autoUpdate: true,
   };
 

@@ -14,8 +14,10 @@ enum UpdatePhase { idle, checking, downloading, ready, upToDate, failed }
 
 /// A release on GitHub with this platform's download.
 class UpdateRelease {
-  const UpdateRelease({required this.version, required this.download, this.sha256});
+  const UpdateRelease({required this.version, required this.download, this.sha256, this.notes});
   final String version;
+  /// What's new: the release's notes from GitHub (Markdown), if it has any.
+  final String? notes;
   final Uri download;
   /// The SHA-256 GitHub lists for the download, lowercase hex.
   final String? sha256;
@@ -57,6 +59,8 @@ class Updater extends ChangeNotifier {
   UpdatePhase phase = UpdatePhase.idle;
   String? message;
   String? readyVersion;
+  /// The ready update's release notes, for "What's new".
+  String? releaseNotes;
   File? readyFile;
   Timer? _timer;
 
@@ -109,7 +113,9 @@ class Updater extends ChangeNotifier {
     for (final a in assets) {
       if (a is Map && a['name'] == asset && a['browser_download_url'] is String) {
         final digest = a['digest'];
+        final body = json['body'] is String ? (json['body'] as String).trim() : '';
         return UpdateRelease(
+          notes: body.isEmpty ? null : body,
           version: normalize(tag),
           download: Uri.parse(a['browser_download_url'] as String),
           sha256: digest is String && digest.startsWith('sha256:') ? digest.substring(7).toLowerCase() : null,
@@ -169,6 +175,7 @@ class Updater extends ChangeNotifier {
       _set(UpdatePhase.downloading);
       final file = await _download(release, asset);
       readyVersion = release.version;
+      releaseNotes = release.notes;
       readyFile = file;
       _set(UpdatePhase.ready);
     } on UpdateException catch (e) {

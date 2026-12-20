@@ -113,9 +113,22 @@ class SettingsScreen extends StatelessWidget {
             toggle('Picture in picture when leaving the app', Prefs.autoPiP, subtitle: 'Keeps the video playing in a small window.'),
           toggle('Use the graphics card for video', Prefs.hardwareVideo,
               subtitle: 'Turn this off if videos stay black or never start. Applies to the next video.'),
+          choice('Subtitle size', prefs.getInt(Prefs.subtitleSize), [
+            for (final (size, title) in const [(75, 'Small'), (100, 'Medium'), (125, 'Large'), (150, 'Larger'), (200, 'Huge')])
+              (size, title),
+          ], (v) => prefs.setInt(Prefs.subtitleSize, v)),
+          choice('Behind subtitles', prefs.getString(Prefs.subtitleBackground), const [
+            ('shadow', 'A soft shadow'),
+            ('box', 'A dark box'),
+            ('none', 'Nothing'),
+          ], (v) => prefs.setString(Prefs.subtitleBackground, v)),
         ]),
         section('Bedtime', [
           toggle('Fade the sound out before the sleep timer ends', Prefs.sleepFade),
+          choice('Fade over the last', prefs.getInt(Prefs.sleepFadeMinutes),
+              [for (final m in SleepTimer.fadeChoices) (m, m == 1 ? '1 minute' : '$m minutes')],
+              (m) => prefs.setInt(Prefs.sleepFadeMinutes, m)),
+          toggle('Turn subtitles off when a sleep timer starts', Prefs.hideSubtitlesWhenSleeping),
           choice('When the sleep timer ends', SleepEndAction.current, [
             for (final a in SleepEndAction.values)
               if (a == SleepEndAction.pause || DevicePlatform.isDesktop) (a, a.title),

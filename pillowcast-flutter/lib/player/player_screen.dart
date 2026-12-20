@@ -166,6 +166,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     if (k == LogicalKeyboardKey.bracketLeft) return _done(() => c.changeSpeed(-1));
     if (k == LogicalKeyboardKey.backslash) return _done(() => c.setSpeed(1));
     if (k == LogicalKeyboardKey.keyT) return _done(_openSleepMenu);
+    if (k == LogicalKeyboardKey.keyD) return _done(c.toggleScreenDimmed);
+    if (k == LogicalKeyboardKey.keyZ) return _done(c.snooze);
     if (k == LogicalKeyboardKey.escape) {
       if (c.windows.isMiniPlayer || c.windows.isFullScreen) return _done(c.windows.exitFullScreen);
       return _done(() => Navigator.of(context).maybePop());
@@ -227,23 +229,29 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                   wakelock: false,
                   pauseUponEnteringBackgroundMode: false,
                   subtitleViewConfiguration: SubtitleViewConfiguration(
-                    style: TextStyle(
-                      fontSize: mini ? 16 : (DevicePlatform.isTV ? 40 : 34),
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                      shadows: const [Shadow(blurRadius: 6, color: Colors.black), Shadow(blurRadius: 2, color: Colors.black)],
-                    ),
+                    style: subtitleStyle(mini: mini),
                     padding: EdgeInsets.fromLTRB(24, 0, 24, showControls && !mini ? 120 : 36),
                   ),
                 ),
                 _BedtimeTint(level: c.bedtimeLevel),
+                // Dim Screen: the picture goes dark while the sound plays on.
+                IgnorePointer(
+                  child: AnimatedOpacity(
+                    opacity: c.isScreenDimmed ? 1 : 0,
+                    duration: const Duration(milliseconds: 600),
+                    child: const ColoredBox(color: Colors.black),
+                  ),
+                ),
                 if (c.isBuffering && c.errorMessage == null)
                   const Center(child: SizedBox(width: 44, height: 44, child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white70))),
                 if (!pip) ...[
                   _fade(showControls || !c.isPlaying, mini ? _MiniControls(c: c, aspect: _aspect) : _Controls(c: c, state: this)),
                   if (!mini) _SkipMarker(c: c, raised: showControls),
                   if (!mini && c.upNextSecondsLeft != null && c.nextItem != null) _UpNext(c: c),
-                  if (c.stillWatchingLeft != null) _StillWatching(c: c, compact: mini),
+                  if (c.stillWatchingLeft != null)
+                    _StillWatching(c: c, compact: mini)
+                  else if (c.sleepTimer.mode == SleepMode.countdown && c.sleepTimer.remaining <= SleepTimer.fadeDuration)
+                    _FadingBanner(c: c, compact: mini),
                   if (c.pausedBySleepTimer && !mini) _SleptCard(c: c),
                   if (c.toast != null) _Toast(text: c.toast!, compact: mini),
                   if (c.errorMessage != null) _ErrorCard(message: c.errorMessage!),
@@ -358,7 +366,7 @@ class _Controls extends StatelessWidget {
                     Text(c.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.subtle)),
                 ]),
               ),
-              if (c.isSleepMix) const _Badge(icon: Icons.bedtime, text: 'Sleep Mix'),
+              if (c.isSleepMix) _Badge(icon: c.mixLabel == 'Shuffle' ? Icons.shuffle_rounded : Icons.bedtime, text: c.mixLabel),
               if (c.isPrivate) const _Badge(icon: Icons.visibility_off, text: 'Private'),
               if (timer.isActive)
                 _Badge(
@@ -800,6 +808,58 @@ class _StillWatching extends StatelessWidget {
   }
 }
 
+/// The last minutes of the sleep timer, while the sound fades: a quick way to keep going.
+class _FadingBanner extends StatelessWidget {
+  const _FadingBanner({required this.c, required this.compact});
+  final PlayerController c;
+  final bool compact;
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.topCenter,
+      child: Padding(
+        padding: EdgeInsets.only(top: compact ? 8 : 64),
+        child: Material(
+          color: Colors.black.withValues(alpha: 0.6),
+          shape: const StadiumBorder(),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 16, vertical: compact ? 4 : 8),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.nights_stay_rounded, color: AppTheme.accent, size: 18),
+              const SizedBox(width: 10),
+              Text('Pausing in ${formatTime(c.sleepTimer.remaining.ceilToDouble())}',
+                  style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()])),
+              const SizedBox(width: 12),
+              FilledButton.tonal(onPressed: c.snooze, child: const Text('+${SleepTimer.snoozeMinutes} min')),
+              if (!compact) ...[
+                const SizedBox(width: 6),
+                TextButton(onPressed: c.sleepTimer.cancel, child: const Text('Cancel')),
+              ],
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Subtitles as set in Settings: size, and a shadow, a dark box or neither behind the text.
+TextStyle subtitleStyle({required bool mini}) {
+  final prefs = Prefs.instance;
+  final scale = prefs.getInt(Prefs.subtitleSize) / 100;
+  final base = mini ? 16.0 : (DevicePlatform.isTV ? 40.0 : 34.0);
+  final background = prefs.getString(Prefs.subtitleBackground);
+  return TextStyle(
+    fontSize: base * (scale <= 0 ? 1 : scale),
+    color: Colors.white,
+    fontWeight: FontWeight.w600,
+    backgroundColor: background == 'box' ? Colors.black.withValues(alpha: 0.65) : null,
+    shadows: background == 'shadow'
+        ? const [Shadow(blurRadius: 6, color: Colors.black), Shadow(blurRadius: 2, color: Colors.black)]
+        : null,
+  );
+}
+
 /// After the sleep timer paused playback.
 class _SleptCard extends StatelessWidget {
   const _SleptCard({required this.c});
@@ -825,6 +885,8 @@ class _SleptCard extends StatelessWidget {
           const SizedBox(height: 16),
           Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
             FilledButton.icon(autofocus: true, onPressed: c.play, icon: const Icon(Icons.play_arrow_rounded), label: const Text('Keep Watching')),
+            OutlinedButton.icon(
+                onPressed: c.snooze, icon: const Icon(Icons.snooze_rounded), label: const Text('+${SleepTimer.snoozeMinutes} min')),
             if (doze != null)
               OutlinedButton.icon(onPressed: c.returnToDoze, icon: const Icon(Icons.history_rounded), label: const Text('Back to Where I Dozed Off')),
           ]),
@@ -939,14 +1001,18 @@ class _SleepSheet extends StatelessWidget {
             ]),
             const SizedBox(height: 4),
             Text(
-              'Counts down only while the video plays.${t.fadeOut ? ' The sound fades out over the last minute.' : ''}',
+              'Counts down only while the video plays.${t.fadeOut ? ' The sound fades out over the last ${minutesText((SleepTimer.fadeDuration / 60).round())}.' : ''}',
               style: const TextStyle(color: AppTheme.subtle),
             ),
             if (t.isActive) ...[
               const SizedBox(height: 14),
               Wrap(spacing: 8, runSpacing: 8, children: [
                 if (t.mode == SleepMode.countdown)
-                  FilledButton.tonalIcon(autofocus: true, onPressed: () => done(() => t.extend(10), 'Added 10 minutes'), icon: const Icon(Icons.add), label: const Text('10 Minutes')),
+                  FilledButton.tonalIcon(
+                      autofocus: true,
+                      onPressed: () => done(() => t.extend(SleepTimer.snoozeMinutes), 'Added ${SleepTimer.snoozeMinutes} minutes'),
+                      icon: const Icon(Icons.add),
+                      label: const Text('${SleepTimer.snoozeMinutes} Minutes')),
                 OutlinedButton.icon(onPressed: () => done(t.cancel, 'Sleep timer off'), icon: const Icon(Icons.close), label: const Text('Turn Off')),
               ]),
             ],
@@ -1065,6 +1131,13 @@ class _MoreSheet extends StatelessWidget {
               title: const Text('Play the next episode automatically'),
               value: c.autoplayNext,
               onChanged: c.setAutoplay,
+            ),
+            SwitchListTile(
+              secondary: const Icon(Icons.brightness_2_outlined),
+              title: const Text('Dim screen'),
+              subtitle: const Text('The picture goes dark while the sound plays on (D)'),
+              value: c.isScreenDimmed,
+              onChanged: (_) => c.toggleScreenDimmed(),
             ),
             SwitchListTile(
               secondary: const Icon(Icons.wb_twilight_rounded),
