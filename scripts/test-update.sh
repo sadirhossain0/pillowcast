@@ -19,8 +19,10 @@ trap cleanup EXIT
 
 echo "Building the new version (99.0.0)…"
 PILLOWCAST_VERSION=99.0.0 ./scripts/build.sh >/dev/null
-ditto -c -k --keepParent build/Pillowcast.app "$WORK/Pillowcast-mac.zip"
-SHA="$(shasum -a 256 "$WORK/Pillowcast-mac.zip" | cut -d' ' -f1)"
+# The updater asks for the download made for this kind of Mac.
+if [[ "$(uname -m)" == arm64 ]]; then ASSET=Pillowcast-mac-apple-silicon.zip; else ASSET=Pillowcast-mac-intel.zip; fi
+ditto -c -k --keepParent build/Pillowcast.app "$WORK/$ASSET"
+SHA="$(shasum -a 256 "$WORK/$ASSET" | cut -d' ' -f1)"
 
 echo "Building the old version (0.0.1)…"
 PILLOWCAST_VERSION=0.0.1 ./scripts/build.sh >/dev/null
@@ -29,8 +31,8 @@ ditto build/Pillowcast.app "$WORK/Applications/Pillowcast.app"
 APP="$WORK/Applications/Pillowcast.app"
 
 cat > "$WORK/latest" <<EOF
-{"tag_name": "v99.0.0", "assets": [{"name": "Pillowcast-mac.zip",
-  "browser_download_url": "http://127.0.0.1:$PORT/Pillowcast-mac.zip", "digest": "sha256:$SHA"}]}
+{"tag_name": "v99.0.0", "assets": [{"name": "$ASSET",
+  "browser_download_url": "http://127.0.0.1:$PORT/$ASSET", "digest": "sha256:$SHA"}]}
 EOF
 (cd "$WORK" && exec python3 -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1) &
 SERVER=$!

@@ -27,6 +27,7 @@ class Prefs extends ChangeNotifier {
   static const autoPiP = 'autoPictureInPicture';
   static const sleepMixMinutes = 'sleepMixMinutes';
   static const hardwareVideo = 'hardwareVideo';
+  static const autoUpdate = 'updateAutomatically';
 
   static const _defaults = <String, Object>{
     quality: 'original',
@@ -43,6 +44,7 @@ class Prefs extends ChangeNotifier {
     autoPiP: true,
     hardwareVideo: true,
     sleepMixMinutes: 60,
+    autoUpdate: true,
   };
 
   bool getBool(String k) => _p.getBool(k) ?? (_defaults[k] as bool? ?? false);

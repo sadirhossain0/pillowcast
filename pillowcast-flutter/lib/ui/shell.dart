@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/platform.dart';
+import '../core/updater.dart';
 import '../core/plex_models.dart';
 import '../state/app_model.dart';
 import 'home.dart';
@@ -87,11 +88,15 @@ class _ShellState extends State<Shell> {
       ),
       child: KeyedSubtree(key: ValueKey(dest.key), child: _page()),
     );
+    final pageWithBanner = Stack(children: [
+      Positioned.fill(child: page),
+      const Positioned(right: 0, bottom: 0, child: UpdateBanner()),
+    ]);
     if (wide) {
       return Scaffold(
         body: Row(children: [
           FocusTraversalGroup(child: _Sidebar(selected: dest, onSelect: go)),
-          Expanded(child: FocusTraversalGroup(child: SafeArea(left: false, child: page))),
+          Expanded(child: FocusTraversalGroup(child: SafeArea(left: false, child: pageWithBanner))),
         ]),
       );
     }
@@ -114,7 +119,7 @@ class _ShellState extends State<Shell> {
           ),
         ),
       ),
-      body: page,
+      body: pageWithBanner,
     );
   }
 
@@ -249,6 +254,55 @@ class _SideItemState extends State<_SideItem> {
                     style: TextStyle(fontWeight: active ? FontWeight.w700 : FontWeight.w500, color: active ? Colors.white : const Color(0xDDFFFFFF))),
               ),
               ?widget.trailing,
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A small card in the corner once a downloaded update is ready.
+class UpdateBanner extends StatefulWidget {
+  const UpdateBanner({super.key});
+
+  @override
+  State<UpdateBanner> createState() => _UpdateBannerState();
+}
+
+class _UpdateBannerState extends State<UpdateBanner> {
+  String? _dismissed;
+
+  @override
+  Widget build(BuildContext context) {
+    final updater = context.watch<Updater>();
+    final version = updater.readyVersion;
+    if (updater.phase != UpdatePhase.ready || version == null || version == _dismissed) return const SizedBox.shrink();
+    final windows = updater.platform == UpdatePlatform.windows;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Material(
+          color: AppTheme.card,
+          elevation: 8,
+          borderRadius: BorderRadius.circular(14),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.download_for_offline_rounded, color: AppTheme.accent, size: 28),
+              const SizedBox(width: 12),
+              Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Pillowcast $version is ready', style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(updater.message ?? (windows ? 'It installs the next time Pillowcast starts.' : 'Android asks before installing it.'),
+                    style: const TextStyle(color: AppTheme.subtle, fontSize: 12)),
+              ]),
+              const SizedBox(width: 16),
+              FilledButton(onPressed: updater.install, child: Text(windows ? 'Restart to Update' : 'Install')),
+              IconButton(
+                tooltip: 'Hide until next time',
+                icon: const Icon(Icons.close, size: 18),
+                onPressed: () => setState(() => _dismissed = version),
+              ),
             ]),
           ),
         ),

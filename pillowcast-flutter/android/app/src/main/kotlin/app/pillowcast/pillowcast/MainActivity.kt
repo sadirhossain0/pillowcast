@@ -2,14 +2,20 @@ package app.pillowcast.pillowcast
 
 import android.app.PictureInPictureParams
 import android.app.UiModeManager
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.util.Rational
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
@@ -34,8 +40,33 @@ class MainActivity : FlutterActivity() {
                     applyParams()
                     result.success(null)
                 }
+                "installApk" -> result.success(installApk(call.argument<String>("path")))
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    /// Opens Android's installer for a downloaded update. Android asks the user to confirm, and
+    /// the first time asks them to let Pillowcast install apps.
+    private fun installApk(path: String?): String {
+        if (path == null) return "failed"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            return try {
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                "permission"
+            } catch (e: ActivityNotFoundException) {
+                "failed"
+            }
+        }
+        return try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.updates", File(path))
+            val intent = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+            "started"
+        } catch (e: Exception) {
+            "failed"
         }
     }
 

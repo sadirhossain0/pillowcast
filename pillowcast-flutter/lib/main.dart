@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:app_links/app_links.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +12,7 @@ import 'core/links.dart';
 import 'core/platform.dart';
 import 'core/plex_api.dart';
 import 'core/prefs.dart';
+import 'core/updater.dart';
 import 'player/activity.dart';
 import 'player/window_modes.dart';
 import 'state/app_model.dart';
@@ -34,6 +36,10 @@ Future<void> main(List<String> args) async {
     DeviceKind.phone => 'Android',
     DeviceKind.desktop => 'PC',
   };
+  // Windows: an update downloaded last time installs now, and Pillowcast reopens as the new version.
+  final updater = Updater.instance = Updater.forThisDevice(PlexIdentity.version);
+  if (await updater.installStagedOnLaunch()) exit(0);
+  updater.start();
   unawaited(DevicePlatform.registerLinkScheme());
 
   // `pillowcast --play-url <url>` plays a stream without Plex: for trying the player out.
@@ -103,6 +109,7 @@ class _PillowcastAppState extends State<PillowcastApp> {
       providers: [
         ChangeNotifierProvider.value(value: widget.app),
         ChangeNotifierProvider.value(value: Prefs.instance),
+        ChangeNotifierProvider.value(value: Updater.instance ??= Updater(currentVersion: PlexIdentity.version, assetName: null)),
       ],
       child: Listener(
         // Any touch, click or scroll counts as someone being awake.

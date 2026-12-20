@@ -30,7 +30,12 @@ final class Updater {
     @ObservationIgnored private var installing = false
 
     static let repository = "sadirhossain0/pillowcast"
-    static let assetName = "Pillowcast-mac.zip"
+    /// Each kind of Mac gets its own build.
+    #if arch(arm64)
+    static let assetName = "Pillowcast-mac-apple-silicon.zip"
+    #else
+    static let assetName = "Pillowcast-mac-intel.zip"
+    #endif
     private static let checkInterval: TimeInterval = 6 * 60 * 60
 
     /// Tests point this at a local server (PILLOWCAST_UPDATE_API) and make it install at once

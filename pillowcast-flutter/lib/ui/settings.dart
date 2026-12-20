@@ -7,6 +7,7 @@ import '../core/plex_api.dart';
 import '../core/plex_models.dart';
 import '../core/prefs.dart';
 import '../core/sleep_timer.dart';
+import '../core/updater.dart';
 import '../player/window_modes.dart';
 import '../state/app_model.dart';
 import 'theme.dart';
@@ -19,6 +20,7 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final prefs = context.watch<Prefs>();
     final app = context.watch<AppModel>();
+    final updater = context.watch<Updater>();
     final pad = pagePadding(context);
 
     Widget section(String title, List<Widget> children) => Padding(
@@ -131,6 +133,23 @@ class SettingsScreen extends StatelessWidget {
                 [for (final o in WindowModes.miniOpacities) (o, o == 1 ? 'Solid' : '${((1 - o) * 100).round()}% see-through')],
                 (o) => prefs.setDouble(Prefs.miniOpacity, o)),
           ]),
+        if (updater.supported)
+          section('Updates', [
+            toggle('Update automatically', Prefs.autoUpdate,
+                subtitle: DevicePlatform.isWindows
+                    ? 'Downloads new versions in the background and installs them when Pillowcast restarts.'
+                    : 'Downloads new versions in the background. Android asks before installing them.'),
+            ListTile(
+              title: Text('Version ${PlexIdentity.version}'),
+              subtitle: Text(_updateStatus(updater), style: const TextStyle(color: AppTheme.subtle)),
+              trailing: updater.phase == UpdatePhase.ready
+                  ? FilledButton(
+                      onPressed: updater.install,
+                      child: Text(DevicePlatform.isWindows ? 'Restart to Update' : 'Install'),
+                    )
+                  : OutlinedButton(onPressed: updater.busy ? null : updater.check, child: const Text('Check Now')),
+            ),
+          ]),
         section('Links', [
           const ListTile(
             leading: Icon(Icons.link),
@@ -150,6 +169,15 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 }
+
+String _updateStatus(Updater u) => switch (u.phase) {
+      UpdatePhase.idle => 'Not checked yet',
+      UpdatePhase.checking => 'Checking…',
+      UpdatePhase.downloading => 'Downloading…',
+      UpdatePhase.ready => u.message ?? 'Version ${u.readyVersion} is ready',
+      UpdatePhase.upToDate => 'Up to date',
+      UpdatePhase.failed => u.message ?? "Couldn't check for updates",
+    };
 
 /// Plex Home: who's watching, with PINs for protected profiles.
 Future<void> showProfiles(BuildContext context) async {
