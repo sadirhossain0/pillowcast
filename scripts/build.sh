@@ -8,10 +8,14 @@ if [[ ! -f Resources/AppIcon.icns ]]; then
     swift scripts/make-icon.swift Resources
 fi
 
-echo "Compiling…"
-swift build -c release
+# PILLOWCAST_ARCH=arm64 builds for Apple Silicon, x86_64 for Intel. Unset: this Mac's own.
+ARCH_ARGS=()
+if [[ -n "${PILLOWCAST_ARCH:-}" ]]; then ARCH_ARGS=(--arch "$PILLOWCAST_ARCH"); fi
 
-BIN="$(swift build -c release --show-bin-path)/Pillowcast"
+echo "Compiling${PILLOWCAST_ARCH:+ for $PILLOWCAST_ARCH}…"
+swift build -c release ${ARCH_ARGS[@]+"${ARCH_ARGS[@]}"}
+
+BIN="$(swift build -c release ${ARCH_ARGS[@]+"${ARCH_ARGS[@]}"} --show-bin-path)/Pillowcast"
 APP="build/Pillowcast.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"

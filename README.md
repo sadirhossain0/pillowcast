@@ -13,7 +13,8 @@ For Mac, Windows, Android and Android TV.
 [![Latest release](https://img.shields.io/github/v/release/sadirhossain0/pillowcast?label=release&color=8b7cf6)](https://github.com/sadirhossain0/pillowcast/releases/latest)
 ![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Android%20%7C%20Android%20TV-4b4470)
 
-[<img src="https://img.shields.io/badge/Download-Mac-1f1b2e?style=for-the-badge&logo=apple&logoColor=white" alt="Download for Mac">](https://github.com/sadirhossain0/pillowcast/releases/latest/download/Pillowcast-mac.zip)
+[<img src="https://img.shields.io/badge/Mac-Apple%20Silicon-1f1b2e?style=for-the-badge&logo=apple&logoColor=white" alt="Download for Mac with Apple Silicon">](https://github.com/sadirhossain0/pillowcast/releases/latest/download/Pillowcast-mac-apple-silicon.zip)
+[<img src="https://img.shields.io/badge/Mac-Intel-1f1b2e?style=for-the-badge&logo=apple&logoColor=white" alt="Download for Mac with Intel">](https://github.com/sadirhossain0/pillowcast/releases/latest/download/Pillowcast-mac-intel.zip)
 [<img src="https://img.shields.io/badge/Download-Windows-1f1b2e?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows">](https://github.com/sadirhossain0/pillowcast/releases/latest/download/Pillowcast-windows.zip)
 [<img src="https://img.shields.io/badge/Download-Android%20%26%20TV-1f1b2e?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android and Android TV">](https://github.com/sadirhossain0/pillowcast/releases/latest/download/Pillowcast-android.apk)
 
@@ -87,7 +88,7 @@ The Mac app is native Swift (`Sources/`). Windows, Android and Android TV share 
 
 Download from the [latest release](https://github.com/sadirhossain0/pillowcast/releases/latest).
 
-**Mac** (macOS 15 or later). Unzip `Pillowcast-mac.zip` and move Pillowcast to Applications. The app isn't notarized by Apple, so the first time, open it, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
+**Mac** (macOS 15 or later). Download **Apple Silicon** for a Mac with an M-series chip, or **Intel** for an older one (Apple menu → About This Mac shows which). Unzip it and move Pillowcast to Applications. The app isn't notarized by Apple, so the first time, open it, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
 
 **Windows** (64-bit). Unzip `Pillowcast-windows.zip` anywhere and run `pillowcast.exe`. Windows SmartScreen may warn that the app isn't signed: click **More info → Run anyway**.
 
@@ -96,6 +97,16 @@ Download from the [latest release](https://github.com/sadirhossain0/pillowcast/r
 **Android TV.** The same APK. Install it with a file manager app on the TV, or from a computer with `adb install Pillowcast-android.apk`. Pillowcast then appears on the TV home screen.
 
 Every APK is signed with the same Pillowcast key, so a newer one installs over the old one and you stay signed in.
+
+### Updates
+
+Pillowcast keeps itself up to date from this page's releases. It checks a few times a day and downloads a new version in the background. Every download is checked against GitHub's checksum before it's used.
+
+- **Mac:** installs when you quit, or straight away with **Restart to Update**. It only installs an update signed with the same Pillowcast certificate. Pillowcast menu → **Check for Updates…**
+- **Windows:** installs when Pillowcast next starts, or straight away with **Restart to Update**.
+- **Android and Android TV:** Android asks before installing. The first time, it asks you to let Pillowcast install apps.
+
+You can turn this off in Settings → Updates. For updates to work, keep the Mac app in Applications, and keep the Windows app in a folder you can change (not Program Files).
 
 ## Keyboard shortcuts and links
 
