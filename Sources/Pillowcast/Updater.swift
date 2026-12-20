@@ -34,9 +34,9 @@ final class Updater {
     static let repository = "sadirhossain0/pillowcast"
     /// Each kind of Mac gets its own build.
     #if arch(arm64)
-    static let assetName = "Pillowcast-mac-apple-silicon.zip"
+    static let assetName = "Pillowcast-mac-apple-silicon.dmg"
     #else
-    static let assetName = "Pillowcast-mac-intel.zip"
+    static let assetName = "Pillowcast-mac-intel.dmg"
     #endif
     private static let checkInterval: TimeInterval = 6 * 60 * 60
 
@@ -164,7 +164,7 @@ final class Updater {
         return Release(version: normalized(tag), download: download, sha256: digest, notes: body?.isEmpty == false ? body : nil)
     }
 
-    /// Downloads and unpacks the release, and checks it before it can be installed.
+    /// Downloads the release's disk image, copies the app out of it, and checks it before it can be installed.
     /// Returns the folder it was unpacked into and the new Pillowcast.app inside it.
     private static func download(_ release: Release) async throws -> (URL, URL) {
         var request = URLRequest(url: release.download)
@@ -176,31 +176,33 @@ final class Updater {
         }
         let bundleID = Bundle.main.bundleIdentifier ?? "app.pillowcast.player"
         let ownRequirement = ownDesignatedRequirement()
-        let zipName = assetName
+        let imageName = assetName
         return try await Task.detached(priority: .utility) {
             let fm = FileManager.default
             let caches = try fm.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             let dir = caches.appendingPathComponent("\(bundleID)/Update-\(release.version)-\(UUID().uuidString)")
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
             do {
-                let zip = dir.appendingPathComponent(zipName)
-                try fm.moveItem(at: file, to: zip)
+                let image = dir.appendingPathComponent(imageName)
+                try fm.moveItem(at: file, to: image)
 
                 if let expected = release.sha256 {
-                    let actual = SHA256.hash(data: try Data(contentsOf: zip)).map { String(format: "%02x", $0) }.joined()
+                    let actual = SHA256.hash(data: try Data(contentsOf: image)).map { String(format: "%02x", $0) }.joined()
                     guard actual == expected else {
                         throw UpdateError.message("The update didn't match GitHub's checksum, so it wasn't installed.")
                     }
                 }
 
-                let unpack = Process()
-                unpack.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-                unpack.arguments = ["-x", "-k", zip.path, dir.path]
-                try unpack.run()
-                unpack.waitUntilExit()
-                try? fm.removeItem(at: zip)
+                // Mount the disk image out of sight, copy the app out, and let the image go.
+                let mount = dir.appendingPathComponent("Mounted")
+                let attached = run("/usr/bin/hdiutil", [
+                    "attach", image.path, "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mount.path,
+                ])
                 let app = dir.appendingPathComponent("Pillowcast.app")
-                guard unpack.terminationStatus == 0, let bundle = Bundle(url: app) else {
+                let copied = attached && run("/usr/bin/ditto", [mount.appendingPathComponent("Pillowcast.app").path, app.path])
+                if attached { _ = run("/usr/bin/hdiutil", ["detach", mount.path, "-force"]) }
+                try? fm.removeItem(at: image)
+                guard copied, let bundle = Bundle(url: app) else {
                     throw UpdateError.message("The update couldn't be unpacked.")
                 }
                 guard bundle.bundleIdentifier == bundleID,
@@ -214,6 +216,22 @@ final class Updater {
                 throw error
             }
         }.value
+    }
+
+    /// Runs a command line tool and waits for it. True when it succeeded.
+    nonisolated private static func run(_ tool: String, _ arguments: [String]) -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = arguments
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+        } catch {
+            return false
+        }
+        process.waitUntilExit()
+        return process.terminationStatus == 0
     }
 
     // MARK: Code signature
