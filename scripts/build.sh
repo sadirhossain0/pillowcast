@@ -23,8 +23,12 @@ cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # macOS lets only the app that saved a Keychain item read it back; a fixed identity makes every
 # new build count as that same app, so the saved Plex sign-in survives updates.
 # Without it, fall back to an ad-hoc signature: the app runs, but each build may have to sign in again.
-IDENTITY="Pillowcast Local Signing"
-if security find-certificate -c "$IDENTITY" >/dev/null 2>&1; then
+# CI sets PILLOWCAST_SIGNING_IDENTITY to the fixed "Pillowcast" certificate from the repository's
+# secrets, so every downloaded build and every update counts as the same app.
+IDENTITY="${PILLOWCAST_SIGNING_IDENTITY:-Pillowcast Local Signing}"
+if [[ -n "${PILLOWCAST_SIGNING_IDENTITY:-}" ]]; then
+    codesign --force --sign "$IDENTITY" --timestamp=none "$APP"
+elif security find-certificate -c "$IDENTITY" >/dev/null 2>&1; then
     codesign --force --sign "$IDENTITY" --timestamp=none "$APP" >/dev/null 2>&1
 else
     echo "No \"$IDENTITY\" certificate: signing ad hoc (run scripts/make-signing-identity.sh once to keep sign-ins across builds)."
