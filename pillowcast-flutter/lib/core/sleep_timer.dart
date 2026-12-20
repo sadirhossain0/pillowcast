@@ -24,7 +24,14 @@ class SleepTimer extends ChangeNotifier {
   SleepTimer({this.tick = const Duration(seconds: 1)});
 
   static const presets = [15, 30, 45, 60, 90, 120];
-  static const fadeDuration = 60.0;
+  /// What "snooze" adds: the +15 button, and the card after the timer paused playback.
+  static const snoozeMinutes = 15;
+  static const fadeChoices = [1, 3, 5, 10];
+  /// Seconds before the end that the sound fades (Settings: 1 to 10 minutes).
+  static double get fadeDuration {
+    final minutes = Prefs.instance.getInt(Prefs.sleepFadeMinutes);
+    return (minutes < 1 ? 1 : minutes) * 60.0;
+  }
   final Duration tick;
 
   static String presetTitle(int minutes) => minutes < 60
@@ -43,6 +50,8 @@ class SleepTimer extends ChangeNotifier {
   bool Function() isCounting = () => true;
   void Function(double remaining) onTick = (_) {};
   void Function() onFire = () {};
+  /// A countdown or "stop after" was just set.
+  void Function() onStart = () {};
   Timer? _ticker;
 
   bool get isActive => mode != SleepMode.off;
@@ -65,6 +74,7 @@ class SleepTimer extends ChangeNotifier {
     onTick(remaining);
     _startTicker();
     notifyListeners();
+    onStart();
   }
 
   void startEndOfItem([int more = 0]) {
@@ -75,6 +85,7 @@ class SleepTimer extends ChangeNotifier {
     remaining = 0;
     onTick(double.infinity);
     notifyListeners();
+    onStart();
   }
 
   void extend(int minutes) {

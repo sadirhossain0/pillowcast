@@ -82,6 +82,11 @@ class PlayerController extends ChangeNotifier {
   /// Nothing is reported to the server: watch history and Continue Watching stay as they were.
   bool isPrivate = false;
   bool isSleepMix = false;
+  /// The shows a mix picks from: one show when shuffling it, else null for the Sleep Mix list.
+  List<MixShow>? _mixShows;
+  String get mixLabel => _mixShows == null ? 'Sleep Mix' : 'Shuffle';
+  /// The screen goes dark while the sound plays on.
+  bool isScreenDimmed = false;
   /// Seconds left before "Still watching?" pauses; null when not asking.
   int? stillWatchingLeft;
   /// Where you were last awake, when the timer stopped playback with nobody around.
@@ -157,6 +162,7 @@ class PlayerController extends ChangeNotifier {
     sleepTimer.isCounting = () => isPlaying;
     sleepTimer.onTick = _sleepTick;
     sleepTimer.onFire = _sleepTimerFired;
+    sleepTimer.onStart = _sleepTimerStarted;
     sleepTimer.addListener(_notify);
   }
 
@@ -177,7 +183,10 @@ class PlayerController extends ChangeNotifier {
       await _openURL(url, const {}, 0);
       return;
     }
-    if (request.sleepMix) return _startSleepMix();
+    if (request.sleepMix || request.shuffleShow != null) {
+      _mixShows = request.shuffleShow == null ? null : [request.shuffleShow!];
+      return _startSleepMix();
+    }
     final server = app.serverById(request.serverID);
     if (server == null) return _fail('Pillowcast isn\'t connected to a Plex server.');
     _server = server;
@@ -529,6 +538,36 @@ class PlayerController extends ChangeNotifier {
 
   void togglePlayPause() => isPlaying ? pause() : play();
 
+  /// One more stretch: adds to a running timer, or after the timer paused playback, plays on with a fresh one.
+  void snooze() {
+    const minutes = SleepTimer.snoozeMinutes;
+    if (sleepTimer.mode == SleepMode.countdown) {
+      sleepTimer.extend(minutes);
+    } else {
+      sleepTimer.start(minutes);
+      if (!isPlaying) play();
+    }
+    flash('Sleep timer: $minutes more minutes');
+  }
+
+  void toggleScreenDimmed() {
+    isScreenDimmed = !isScreenDimmed;
+    flash(isScreenDimmed ? 'Screen dimmed. Press D or tap the moon to bring the picture back.' : 'Picture back on');
+    _notify();
+  }
+
+  void _sleepTimerStarted() {
+    if (!Prefs.instance.getBool(Prefs.hideSubtitlesWhenSleeping)) return;
+    if (selectedSubtitleID != null) {
+      unawaited(selectSubtitle(null));
+    } else if (player.state.track.subtitle.id == 'no') {
+      return;
+    } else {
+      unawaited(player.setSubtitleTrack(SubtitleTrack.no()));
+    }
+    flash('Subtitles off while you fall asleep');
+  }
+
   void skip(double seconds) => seek(currentTime + seconds);
 
   void seek(double seconds) {
@@ -847,7 +886,7 @@ class PlayerController extends ChangeNotifier {
   Future<void> _startSleepMix() async {
     isSleepMix = true;
     isPrivate = true;
-    if (SleepMix.shared.shows.isEmpty) {
+    if ((_mixShows ?? SleepMix.shared.shows).isEmpty) {
       return _fail('Your Sleep Mix is empty. Pick a few comfort shows under Sleep Mix first.');
     }
     final pick = await _nextMixEpisode(null);
@@ -866,7 +905,7 @@ class PlayerController extends ChangeNotifier {
   /// A random episode of a random Sleep Mix show, avoiding ones played recently.
   Future<PlexItem?> _nextMixEpisode(String? current) async {
     final rng = Random();
-    final shows = [...SleepMix.shared.shows]..shuffle(rng);
+    final shows = [...(_mixShows ?? SleepMix.shared.shows)]..shuffle(rng);
     for (final show in shows) {
       final server = app.serverById(show.serverID);
       if (server == null) continue;
