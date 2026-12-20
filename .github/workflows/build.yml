@@ -74,24 +74,28 @@ jobs:
           security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
           rm -f "$RUNNER_TEMP/pillowcast.p12"
           echo "PILLOWCAST_SIGNING_IDENTITY=Pillowcast" >> "$GITHUB_ENV"
-      - name: Build Pillowcast.app
+      - name: Build for Apple Silicon and for Intel
         env:
           PILLOWCAST_BUILD: ${{ github.run_number }}
         run: |
           # A release tag (v1.2.3) sets the version that the updater compares.
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export PILLOWCAST_VERSION="${GITHUB_REF_NAME#v}"; fi
-          ./scripts/build.sh
-      - name: Check the signature
-        run: |
-          codesign --verify --strict build/Pillowcast.app
-          codesign -dvv build/Pillowcast.app 2>&1 | grep -E "^(Identifier|Authority|Signature)="
-          codesign -d -r- build/Pillowcast.app 2>&1 | grep designated
-      - name: Zip
-        run: cd build && ditto -c -k --keepParent Pillowcast.app Pillowcast-mac.zip
+          for target in "arm64 apple-silicon" "x86_64 intel"; do
+            set -- $target
+            PILLOWCAST_ARCH=$1 ./scripts/build.sh
+            echo "--- $2"
+            lipo -archs build/Pillowcast.app/Contents/MacOS/Pillowcast | grep -qx "$1"
+            codesign --verify --strict build/Pillowcast.app
+            codesign -dvv build/Pillowcast.app 2>&1 | grep -E "^(Identifier|Authority|Format)="
+            codesign -d -r- build/Pillowcast.app 2>&1 | grep designated
+            (cd build && ditto -c -k --keepParent Pillowcast.app "Pillowcast-mac-$2.zip")
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: Pillowcast-mac
-          path: build/Pillowcast-mac.zip
+          path: |
+            build/Pillowcast-mac-apple-silicon.zip
+            build/Pillowcast-mac-intel.zip
       - name: Test the updater
         # Builds an old and a new version, and checks the old one installs the new one by itself.
         run: ./scripts/test-update.sh
@@ -139,10 +143,17 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
+      - name: Updater tests (installs an update for real)
+        run: flutter test test/updater_test.dart
       - name: Play video in the real app (Windows)
         run: flutter test integration_test/app_test.dart -d windows
       - name: Build
-        run: flutter build windows --release
+        shell: bash
+        # A release tag (v1.2.3) sets the version that the updater compares.
+        run: |
+          NAME_ARG=""
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then NAME_ARG="--build-name=${GITHUB_REF_NAME#v}"; fi
+          flutter build windows --release --build-number=${{ github.run_number }} $NAME_ARG
       - name: Zip
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath build/Pillowcast-windows.zip
@@ -292,5 +303,6 @@ jobs:
         run: |
           ls -l dist
           gh release create "$GITHUB_REF_NAME" \
-            dist/Pillowcast-mac.zip dist/Pillowcast-windows.zip dist/Pillowcast-android.apk \
+            dist/Pillowcast-mac-apple-silicon.zip dist/Pillowcast-mac-intel.zip \
+            dist/Pillowcast-windows.zip dist/Pillowcast-android.apk \
             --repo "$GITHUB_REPOSITORY" --title "Pillowcast ${GITHUB_REF_NAME#v}" --generate-notes
