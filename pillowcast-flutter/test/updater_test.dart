@@ -158,7 +158,7 @@ void main() {
       exe: r'C:\Apps\Pillowcast\pillowcast.exe',
       relaunch: true,
     );
-    expect(script, contains(r"-LiteralPath 'C:\Users\O''Brien\update.zip'"));
+    expect(script, contains(r"ExtractToDirectory('C:\Users\O''Brien\update.zip', "));
     expect(script, contains(r"Start-Process -FilePath 'C:\Apps\Pillowcast\pillowcast.exe'"));
     expect(script, contains('Get-Process -Id 42'));
   });
