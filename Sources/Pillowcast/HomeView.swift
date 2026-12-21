@@ -151,6 +151,10 @@ struct HeroCarousel: View {
     @Environment(\.openWindow) private var openWindow
     @ViewState private var index = 0
     @ViewState private var hovering = false
+    @ViewState private var width: CGFloat = 1000
+
+    /// A narrow window, such as one tiled to half the screen: a shorter banner with smaller text.
+    private var compact: Bool { width < 620 }
 
     private var current: PlexItem { items[min(index, items.count - 1)] }
 
@@ -178,10 +182,11 @@ struct HeroCarousel: View {
             details(item)
                 .id(item.id)
                 .transition(.asymmetric(insertion: .offset(x: 28).combined(with: .opacity), removal: .opacity))
-                .padding(36)
+                .padding(compact ? 20 : 36)
         }
-        .frame(height: 430)
+        .frame(height: compact ? 340 : 430)
         .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .overlay(alignment: .bottomTrailing) { dots.padding(26) }
         .overlay { arrows }
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -205,8 +210,9 @@ struct HeroCarousel: View {
                 .tracking(1.6)
                 .foregroundStyle(Theme.accent)
             Text(item.cardTitle)
-                .font(.system(size: 40, weight: .heavy))
+                .font(.system(size: compact ? 28 : 40, weight: .heavy))
                 .lineLimit(2)
+                .minimumScaleFactor(0.75)
                 .shadow(color: .black.opacity(0.5), radius: 12, y: 4)
             if !meta.isEmpty {
                 Text(meta)
@@ -216,7 +222,7 @@ struct HeroCarousel: View {
             if let summary = item.summary, !summary.isEmpty {
                 Text(summary)
                     .font(.callout)
-                    .lineLimit(3)
+                    .lineLimit(compact ? 2 : 3)
                     .foregroundStyle(.white.opacity(0.82))
                     .frame(maxWidth: 540, alignment: .leading)
             }
