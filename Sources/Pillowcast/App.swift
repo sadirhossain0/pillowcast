@@ -81,7 +81,8 @@ struct PillowcastApp: App {
         WindowGroup("Pillowcast", id: "main") {
             RootView()
                 .environment(model)
-                .frame(minWidth: 960, minHeight: 620)
+                // Small enough to tile to half of even a 1280-point screen.
+                .frame(minWidth: 620, minHeight: 480)
                 .tint(Theme.accent)
                 .preferredColorScheme(.dark)
         }

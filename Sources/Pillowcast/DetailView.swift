@@ -25,6 +25,10 @@ struct ItemDetailView: View {
     @ViewState private var nextEpisode: PlexItem?
     @ViewState private var extras: [PlexItem] = []
     @ViewState private var related: [PlexItem] = []
+    @ViewState private var width: CGFloat = 1200
+
+    /// A narrow window, such as one tiled to half the screen: the artwork beside the title is left out.
+    private var compact: Bool { width < 640 }
 
     private var shown: PlexItem { full ?? item }
     private var server: PlexServer? { app.server(for: item) }
@@ -128,7 +132,7 @@ struct ItemDetailView: View {
                 )
 
             HStack(alignment: .bottom, spacing: 30) {
-                artwork.modifier(TiltOnHover())
+                if !compact { artwork.modifier(TiltOnHover()) }
                 VStack(alignment: .leading, spacing: 10) {
                     if let eyebrow, !eyebrow.isEmpty {
                         Text(eyebrow)
@@ -136,8 +140,9 @@ struct ItemDetailView: View {
                             .foregroundStyle(Theme.accent)
                     }
                     Text(shown.title)
-                        .font(.system(size: 38, weight: .heavy))
+                        .font(.system(size: compact ? 28 : 38, weight: .heavy))
                         .lineLimit(2)
+                        .minimumScaleFactor(0.75)
                         .shadow(color: .black.opacity(0.4), radius: 10, y: 4)
                     if !metaLine.isEmpty {
                         Text(metaLine).foregroundStyle(.secondary)
@@ -158,9 +163,10 @@ struct ItemDetailView: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 32)
+            .padding(.horizontal, compact ? 20 : 32)
             .reveal()
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
     @ViewBuilder

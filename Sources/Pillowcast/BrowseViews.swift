@@ -255,6 +255,10 @@ struct BrowserView: View {
     @ViewState private var path = NavigationPath()
     @ViewState private var searchText = ""
     @FocusState private var searchFocused: Bool
+    @ViewState private var columns: NavigationSplitViewVisibility = .all
+    /// Below this width (a window tiled to half the screen) the sidebar tucks away; the toolbar button brings it back.
+    private static let sidebarWidth: CGFloat = 820
+    @ViewState private var isNarrow = false
     /// Sidebar pages to go back to, newest last.
     @ViewState private var earlierPages: [SidebarItem?] = []
     /// Where Forward goes, newest last: a pushed page (the whole path then) or a sidebar page.
@@ -273,7 +277,7 @@ struct BrowserView: View {
     private var isSearching: Bool { query.count >= 2 }
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             List(selection: $selection) {
                 Label("Home", systemImage: "house").tag(SidebarItem.home)
                 Label("Sleep Mix", systemImage: "moon.stars").tag(SidebarItem.sleepMix)
@@ -285,7 +289,7 @@ struct BrowserView: View {
                     }
                 }
             }
-            .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
+            .navigationSplitViewColumnWidth(min: 180, ideal: 230, max: 320)
             .safeAreaInset(edge: .bottom) { AccountFooter() }
         } detail: {
             NavigationStack(path: $path) {
@@ -308,6 +312,12 @@ struct BrowserView: View {
         }
         .searchable(text: $searchText, placement: .toolbar, prompt: "Movies, shows, episodes")
         .searchFocused($searchFocused)
+        .onGeometryChange(for: Bool.self) { $0.size.width < Self.sidebarWidth } action: { narrow in
+            // Only when crossing the line, so showing the sidebar by hand in a narrow window sticks.
+            guard narrow != isNarrow else { return }
+            isNarrow = narrow
+            withAnimation(.easeInOut(duration: 0.25)) { columns = narrow ? .detailOnly : .all }
+        }
         .onChange(of: selection) { old, _ in
             switch moving {
             case .back:
