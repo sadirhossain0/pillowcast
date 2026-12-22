@@ -101,6 +101,13 @@ jobs:
             codesign -dvv build/Pillowcast.app 2>&1 | grep -E "^(Identifier|Authority|Format)="
             codesign -d -r- build/Pillowcast.app 2>&1 | grep designated
             ./scripts/make-dmg.sh build/Pillowcast.app "build/Pillowcast-mac-$2.dmg"
+            # The installer window: the app, the Applications shortcut, the background and Finder's layout.
+            MNT=$(mktemp -d)
+            hdiutil attach -quiet -nobrowse -readonly -noautoopen -mountpoint "$MNT" "build/Pillowcast-mac-$2.dmg"
+            ls -la "$MNT"
+            test -d "$MNT/Pillowcast.app" && test -L "$MNT/Applications" && test -f "$MNT/.DS_Store"
+            ls "$MNT"/.background.* >/dev/null
+            hdiutil detach -quiet "$MNT"
           done
       - uses: actions/upload-artifact@v4
         with:
