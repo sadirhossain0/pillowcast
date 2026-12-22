@@ -322,4 +322,46 @@ void main() {
       expect(PlayerController.isHardwareDecodingNoise(m), isFalse, reason: m);
     }
   });
+
+  group('Go to Sleep', () {
+    PlexItem episode() => PlexItem.fromJson({
+          'ratingKey': 77,
+          'type': 'episode',
+          'title': 'Pilot',
+          'grandparentTitle': 'Night Shift',
+          'parentIndex': 2,
+          'index': 4,
+        })
+          ..serverID = 'srv';
+
+    test('plays the Sleep Mix when it has shows', () {
+      final plan = GoToSleep.plan(continueWatching: [episode()], mixCount: 3, minutes: 45, dims: true)!;
+      final r = plan.request;
+      expect(r.sleepMix, isTrue);
+      expect(r.isPrivate, isTrue);
+      expect(r.sleepMinutes, 45);
+      expect(r.startDimmed, isTrue);
+      expect(plan.summary, 'Your Sleep Mix (3 shows) · 45-minute sleep timer · screen dimmed');
+    });
+
+    test('falls back to what you were last watching', () {
+      final plan = GoToSleep.plan(continueWatching: [episode()], mixCount: 0, minutes: 0, dims: false)!;
+      final r = plan.request;
+      expect(r.sleepMix, isFalse);
+      expect(r.ratingKey, '77');
+      expect(r.serverID, 'srv');
+      expect(r.sleepMinutes, isNull);
+      expect(r.startDimmed, isFalse);
+      expect(plan.summary, 'Night Shift S2 E4 · no sleep timer');
+    });
+
+    test('nothing to start', () {
+      expect(GoToSleep.plan(continueWatching: const [], mixCount: 0, minutes: 60, dims: false), isNull);
+    });
+
+    test('defaults', () {
+      expect(Prefs.instance.getInt(Prefs.goToSleepMinutes), 60);
+      expect(Prefs.instance.getBool(Prefs.goToSleepDims), isFalse);
+    });
+  });
 }

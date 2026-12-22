@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/bedtime.dart';
+import '../core/links.dart';
 import '../core/platform.dart';
 import '../core/plex_api.dart';
 import '../core/plex_models.dart';
@@ -122,6 +123,12 @@ class SettingsScreen extends StatelessWidget {
             ('box', 'A dark box'),
             ('none', 'Nothing'),
           ], (v) => prefs.setString(Prefs.subtitleBackground, v)),
+        ]),
+        section('Go to Sleep', [
+          choice('Sleep timer', prefs.getInt(Prefs.goToSleepMinutes),
+              [for (final m in GoToSleep.timerChoices) (m, m == 0 ? 'None' : '$m minutes')], (m) => prefs.setInt(Prefs.goToSleepMinutes, m)),
+          toggle('Start with the screen dimmed', Prefs.goToSleepDims,
+              subtitle: 'The Go to Sleep button on Home plays your Sleep Mix, or what you were last watching if the mix is empty.'),
         ]),
         section('Bedtime', [
           toggle('Fade the sound out before the sleep timer ends', Prefs.sleepFade),

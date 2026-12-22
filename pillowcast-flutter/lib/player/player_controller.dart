@@ -175,6 +175,10 @@ class PlayerController extends ChangeNotifier {
   Future<void> load(PlayRequest request) async {
     isPrivate = request.isPrivate;
     _startRequestedSleepTimer(request);
+    if (request.startDimmed) {
+      isScreenDimmed = true;
+      flash('Screen dimmed. Press D or tap the moon to bring the picture back.');
+    }
     if (request.testURL != null) {
       final url = request.testURL!;
       title = Uri.parse(url).pathSegments.lastOrNull ?? 'Test stream';

@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/bedtime.dart';
+import '../core/links.dart';
 import '../core/plex_models.dart';
+import '../core/prefs.dart';
 import '../state/app_model.dart';
 import 'detail.dart';
 import 'nav.dart';
@@ -81,6 +83,20 @@ class _HomeScreenState extends State<HomeScreen> {
               return Padding(padding: EdgeInsets.fromLTRB(pad, 20, pad, 0), child: DozeCard(record: record));
             },
           ),
+          ListenableBuilder(
+            listenable: Listenable.merge([SleepMix.shared, Prefs.instance]),
+            builder: (context, _) {
+              final plan = GoToSleep.plan(
+                continueWatching: continueWatching,
+                mixCount: SleepMix.shared.shows.length,
+                minutes: Prefs.instance.getInt(Prefs.goToSleepMinutes),
+                dims: Prefs.instance.getBool(Prefs.goToSleepDims),
+              );
+              if (plan == null) return const SizedBox.shrink();
+              final pad = pagePadding(context);
+              return Padding(padding: EdgeInsets.fromLTRB(pad, 20, pad, 0), child: _GoToSleepCard(plan: plan));
+            },
+          ),
           if (continueWatching.isNotEmpty)
             Shelf(title: 'Continue Watching', children: [
               for (final (i, item) in continueWatching.indexed)
@@ -106,6 +122,41 @@ class _HomeScreenState extends State<HomeScreen> {
               child: StatusMessage(text: 'Nothing here yet. Add some movies or shows to your Plex server.', icon: Icons.movie_filter_outlined),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Start bedtime in one tap.
+class _GoToSleepCard extends StatelessWidget {
+  const _GoToSleepCard({required this.plan});
+  final GoToSleep plan;
+
+  @override
+  Widget build(BuildContext context) {
+    final button = PrimaryButton(
+      icon: Icons.bedtime_rounded,
+      label: 'Go to Sleep',
+      onPressed: () => unawaited(play(context, plan.request)),
+    );
+    final text = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Ready for bed?', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+      const SizedBox(height: 2),
+      Text(plan.summary, style: const TextStyle(color: AppTheme.subtle)),
+    ]);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(color: AppTheme.card, borderRadius: BorderRadius.circular(16)),
+      child: LayoutBuilder(
+        builder: (context, box) => box.maxWidth < 460
+            ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [text, const SizedBox(height: 12), button])
+            : Row(children: [
+                const Icon(Icons.bed_rounded, color: AppTheme.accent, size: 28),
+                const SizedBox(width: 14),
+                Expanded(child: text),
+                const SizedBox(width: 12),
+                button,
+              ]),
       ),
     );
   }
