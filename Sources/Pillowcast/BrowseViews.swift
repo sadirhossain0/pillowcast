@@ -730,9 +730,23 @@ private struct BedtimeSettings: View {
     @AppStorage(Prefs.sleptThrough) private var sleptThrough = SleptThroughMode.ask.rawValue
     @AppStorage(Prefs.sleepFadeMinutes) private var fadeMinutes = 3
     @AppStorage(Prefs.hideSubtitlesWhenSleeping) private var hideSubtitles = false
+    @AppStorage(Prefs.goToSleepMinutes) private var goToSleepMinutes = 60
+    @AppStorage(Prefs.goToSleepDims) private var goToSleepDims = false
 
     var body: some View {
         Form {
+            Section {
+                Picker("Sleep timer", selection: $goToSleepMinutes) {
+                    ForEach(GoToSleep.timerChoices, id: \.self) { Text($0 == 0 ? "None" : "\($0) minutes").tag($0) }
+                }
+                Toggle("Start with the screen dimmed", isOn: $goToSleepDims)
+            } header: {
+                Text("Go to Sleep")
+            } footer: {
+                Text("The Go to Sleep button on Home plays your Sleep Mix, or what you were last watching if the mix is empty.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Section("Sleep Timer") {
                 Toggle("Fade out the audio as the timer runs out", isOn: $sleepFade)
                 Toggle("Dim and warm the picture as the timer runs out", isOn: $bedtimeLook)

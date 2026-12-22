@@ -73,6 +73,12 @@ struct HomeView: View {
                         .padding(.top, 14)
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
+                if let plan = GoToSleep.plan(continueItems: continueItems) {
+                    GoToSleepCard(plan: plan)
+                        .padding(.horizontal, 32)
+                        .padding(.top, SleepJournal.shared.bannerRecord == nil ? 14 : 0)
+                        .transition(.opacity)
+                }
                 if !featured.isEmpty {
                     HeroCarousel(items: featured)
                         .padding(.horizontal, 32)
