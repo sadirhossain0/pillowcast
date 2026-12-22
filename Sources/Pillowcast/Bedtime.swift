@@ -714,7 +714,7 @@ struct DozeBanner: View {
                         .foregroundStyle(.secondary)
                         .transition(.opacity)
                 }
-                HStack(spacing: 10) {
+                FlowLayout(spacing: 10) {
                     Button { DozeActions.resume(record, app: app, openWindow: openWindow) } label: {
                         Label("Resume from \(formatTime(record.position))", systemImage: "play.fill")
                     }

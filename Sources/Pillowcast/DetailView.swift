@@ -148,10 +148,11 @@ struct ItemDetailView: View {
                         Text(metaLine).foregroundStyle(.secondary)
                     }
                     if !shown.genres.isEmpty {
-                        HStack(spacing: 6) {
+                        FlowLayout(spacing: 6) {
                             ForEach(shown.genres.prefix(4), id: \.self) { genre in
                                 Text(genre)
                                     .font(.caption.weight(.semibold))
+                                    .lineLimit(1)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 4)
                                     .background(.white.opacity(0.08), in: Capsule())
@@ -218,7 +219,7 @@ struct ItemDetailView: View {
     @ViewBuilder
     private var actions: some View {
         let launcher = PlayLauncher(app: app, openWindow: openWindow)
-        HStack(spacing: 10) {
+        FlowLayout(spacing: 10) {
             if shown.isPlayable {
                 Button { launcher.play(shown) } label: {
                     Label(shown.progress != nil ? "Resume" : "Play", systemImage: "play.fill")
