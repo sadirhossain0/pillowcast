@@ -1194,6 +1194,16 @@ class _MoreSheet extends StatelessWidget {
               value: c.isPrivate,
               onChanged: c.isSleepMix ? null : (_) => c.togglePrivate(),
             ),
+            if (c.isSleepMix && c.item?.type == 'episode')
+              ListTile(
+                leading: const Icon(Icons.block_rounded),
+                title: const Text('Never play this episode in the mix'),
+                subtitle: const Text('Skips to another one'),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  c.neverPlayInMix();
+                },
+              ),
             SwitchListTile(
               secondary: const Icon(Icons.playlist_play_rounded),
               title: const Text('Play the next episode automatically'),

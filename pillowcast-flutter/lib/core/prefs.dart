@@ -21,6 +21,7 @@ class Prefs extends ChangeNotifier {
   static const autoSkipIntro = 'autoSkipIntro';
   static const backgroundPlayback = 'backgroundPlayback';
   static const shakeToSnooze = 'shakeToSnooze';
+  static const autoSkipCredits = 'autoSkipCredits';
   static const stillWatching = 'stillWatchingMinutes';
   static const bedtimeLook = 'bedtimeLook';
   static const sleptThrough = 'sleptThroughEpisodes';
@@ -28,6 +29,7 @@ class Prefs extends ChangeNotifier {
   static const miniOpacity = 'miniPlayerOpacity';
   static const autoPiP = 'autoPictureInPicture';
   static const sleepMixMinutes = 'sleepMixMinutes';
+  static const mixWatchedOnly = 'sleepMixWatchedOnly';
   static const hardwareVideo = 'hardwareVideo';
   static const autoUpdate = 'updateAutomatically';
   static const sleepFadeMinutes = 'sleepFadeMinutes';
@@ -44,9 +46,11 @@ class Prefs extends ChangeNotifier {
     sleepFade: true,
     sleepAction: 'pause',
     volume: 100.0,
-    autoSkipIntro: false,
     backgroundPlayback: true,
     shakeToSnooze: true,
+    autoSkipIntro: true,
+    autoSkipCredits: true,
+    mixWatchedOnly: true,
     stillWatching: 60,
     bedtimeLook: true,
     sleptThrough: 'ask',

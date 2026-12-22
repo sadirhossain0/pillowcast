@@ -685,7 +685,8 @@ private struct PlaybackSettings: View {
     @AppStorage(Prefs.directPlay) private var directPlay = true
     @AppStorage(Prefs.autoplay) private var autoplay = true
     @AppStorage(Prefs.hideDuringPiP) private var hideDuringPiP = true
-    @AppStorage(Prefs.autoSkipIntro) private var autoSkipIntro = false
+    @AppStorage(Prefs.autoSkipIntro) private var autoSkipIntro = true
+    @AppStorage(Prefs.autoSkipCredits) private var autoSkipCredits = true
     @AppStorage(Prefs.keepOnTop) private var keepOnTop = false
     @AppStorage(Prefs.miniOpacity) private var miniOpacity = 1.0
     @AppStorage(Prefs.subtitleSize) private var subtitleSize = SubtitleSize.medium.rawValue
@@ -700,6 +701,7 @@ private struct PlaybackSettings: View {
                 Toggle("Play files directly when the Mac supports them", isOn: $directPlay)
                 Toggle("Play the next episode automatically", isOn: $autoplay)
                 Toggle("Skip intros automatically", isOn: $autoSkipIntro)
+                Toggle("Skip credits automatically", isOn: $autoSkipCredits)
                 Picker("Subtitle size", selection: $subtitleSize) {
                     ForEach(SubtitleSize.allCases) { Text($0.title).tag($0.rawValue) }
                 }
@@ -802,6 +804,7 @@ private struct BedtimeSettings: View {
                     ForEach(GoToSleep.timerChoices, id: \.self) { Text($0 == 0 ? "None" : "\($0) minutes").tag($0) }
                 }
                 Toggle("Start with the screen dimmed", isOn: $goToSleepDims)
+                SleepStatsRow()
             } header: {
                 Text("Go to Sleep")
             } footer: {
@@ -1037,6 +1040,27 @@ private struct UpdateSettings: View {
         case .ready(let version): "Version \(version) is ready"
         case .upToDate: "Up to date"
         case .failed(let message): message
+        }
+    }
+}
+
+/// Settings → Bedtime: what Pillowcast has learned about how long you take to fall asleep.
+private struct SleepStatsRow: View {
+    private let stats = SleepStats.shared
+
+    var body: some View {
+        let n = stats.nights.count
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(stats.sentence ?? "Learning how long you take to fall asleep")
+                Text(n < SleepStats.enough
+                     ? "After \(SleepStats.enough) nights that end with the sleep timer, Home suggests a timer length. \(n) so far. Kept on this Mac only."
+                     : "From your last \(min(n, 30)) nights that ended with the sleep timer. Kept on this Mac only.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if n > 0 { Button("Forget") { stats.clear() } }
         }
     }
 }
