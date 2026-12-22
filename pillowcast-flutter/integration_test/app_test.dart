@@ -136,6 +136,18 @@ void main() {
     c.pause();
     await pumpUntil(tester, () => !c.isPlaying, 'pausing');
     await tester.pump(const Duration(milliseconds: 600));
+    if (!DevicePlatform.isTV) {
+      // Buttons act at once, rather than waiting to see whether it's a double tap…
+      final before = c.currentTime;
+      await tester.tap(find.byIcon(Icons.replay_10_rounded).first);
+      final skippedTo = c.currentTime;
+      expect(skippedTo, closeTo(before - 10, 0.5));
+      // …and the time stays where you skipped to, without jumping back first.
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(c.currentTime, closeTo(skippedTo, 2));
+      }
+    }
     final pausedPosition = c.currentTime;
     final opened = fake.count('/library/parts/2120/file.mp4');
     final usualPause = PlayerController.reconnectAfterPause;

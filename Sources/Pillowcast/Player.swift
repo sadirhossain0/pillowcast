@@ -372,6 +372,8 @@ final class PlayerController {
     @ObservationIgnored private var streamHasPlayed = false
     @ObservationIgnored private var streamLost = false
     @ObservationIgnored private var stallTask: Task<Void, Never>?
+    /// The seek under way: until it lands, AVPlayer still reports the old position.
+    @ObservationIgnored private var activeSeek: UUID?
     @ObservationIgnored private var lastReport = Date.distantPast
     @ObservationIgnored private var upNextTask: Task<Void, Never>?
     @ObservationIgnored private var remoteTargets: [(MPRemoteCommand, Any)] = []
@@ -568,6 +570,7 @@ final class PlayerController {
         pausedAt = nil
         streamHasPlayed = false
         streamLost = false
+        activeSeek = nil
         sessionID = UUID().uuidString
         let quality = StreamQuality.current
         let url: URL
@@ -777,7 +780,7 @@ final class PlayerController {
     }
 
     private func tick(_ seconds: Double) {
-        guard seconds.isFinite, pendingSeek == nil, !isAwaitingServer, !isScrubbing else { return }
+        guard seconds.isFinite, pendingSeek == nil, activeSeek == nil, !isAwaitingServer, !isScrubbing else { return }
         currentTime = seconds
         updateMarker(at: seconds)
         if isPlaying, Date().timeIntervalSince(lastReport) > 10 { report(state: "playing") }
@@ -925,10 +928,11 @@ final class PlayerController {
     }
 
     func skip(by seconds: Double) {
-        seek(to: currentTime + seconds)
+        seek(to: currentTime + seconds, exactly: false)
     }
 
-    func seek(to seconds: Double) {
+    /// Finding the exact frame can take a second or more; a skip or a drag lands within two seconds instead.
+    func seek(to seconds: Double, exactly: Bool = true) {
         let upper = duration > 1 ? duration - 1 : max(seconds, 0)
         let target = max(0, min(seconds, upper))
         currentTime = target
@@ -936,11 +940,17 @@ final class PlayerController {
             seekWhileAwaiting = target
             return
         }
+        let tolerance = exactly ? CMTime.zero : CMTime(seconds: 2, preferredTimescale: 600)
+        let id = UUID()
+        activeSeek = id
         player.seek(
             to: CMTime(seconds: target, preferredTimescale: 600),
-            toleranceBefore: .zero, toleranceAfter: .zero
+            toleranceBefore: tolerance, toleranceAfter: tolerance
         ) { [weak self] _ in
-            onMain { self?.updateNowPlaying() }
+            onMain {
+                if self?.activeSeek == id { self?.activeSeek = nil }
+                self?.updateNowPlaying()
+            }
         }
         report(state: isPlaying ? "playing" : "paused")
     }

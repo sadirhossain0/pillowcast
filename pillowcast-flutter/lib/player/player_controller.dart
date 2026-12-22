@@ -144,6 +144,9 @@ class PlayerController extends ChangeNotifier {
   bool _opened = false;
   double _loadingFrom = 0;
   double? _seekWhenLoaded;
+  /// Where the last seek is going, until mpv gets there: it still reports the old position meanwhile.
+  double? _seekingTo;
+  DateTime _soughtAt = DateTime.now();
   /// Plex drops a stream nobody has read for a few minutes, and mpv then waits on it forever.
   @visibleForTesting
   static Duration reconnectAfterPause = const Duration(minutes: 2);
@@ -322,6 +325,7 @@ class PlayerController extends ChangeNotifier {
     _pausedAt = null;
     _streamLost = false;
     _stall.reset();
+    _seekingTo = null;
     _loadingFrom = resumeAt > 3 ? resumeAt : 0;
     _seekWhenLoaded = null;
     final token = ++_loadToken;
@@ -509,7 +513,12 @@ class PlayerController extends ChangeNotifier {
     if (_disposed || !_finishLoading() || isScrubbing) return;
     final seconds = player.state.position.inMilliseconds / 1000;
     if (!seconds.isFinite) return;
-    if ((seconds - currentTime).abs() > 0.05) {
+    final seekingTo = _seekingTo;
+    final seeking = seekingTo != null &&
+        (seconds - seekingTo).abs() > 2 &&
+        DateTime.now().difference(_soughtAt) < const Duration(seconds: 10);
+    if (!seeking) _seekingTo = null;
+    if (!seeking && (seconds - currentTime).abs() > 0.05) {
       currentTime = seconds;
       _notify();
     }
@@ -518,6 +527,7 @@ class PlayerController extends ChangeNotifier {
       _reconnect();
       return;
     }
+    if (seeking) return;
     _updateMarker(seconds);
     if (isPlaying && DateTime.now().difference(_lastReport) > const Duration(seconds: 10)) _report('playing');
     if (isPlaying) _watchForSleep();
@@ -695,6 +705,8 @@ class PlayerController extends ChangeNotifier {
       _notify();
       return;
     }
+    _seekingTo = target;
+    _soughtAt = DateTime.now();
     player.seek(Duration(milliseconds: (target * 1000).round()));
     _report(isPlaying ? 'playing' : 'paused');
     _notify();
