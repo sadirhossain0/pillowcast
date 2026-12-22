@@ -135,6 +135,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     }
     if (ctrl && k == LogicalKeyboardKey.arrowRight) return _done(c.playNext);
 
+    if (e.character == '?' && !DevicePlatform.isTV) return _done(_openShortcuts);
+
     // A TV remote: with the controls hidden, the arrows seek and OK plays or pauses.
     final isSelect = k == LogicalKeyboardKey.select || k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.gameButtonA;
     if (DevicePlatform.isTV && controlsHidden) {
@@ -288,6 +290,12 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         context: context,
         isScrollControlled: true,
         builder: (_) => _SleepSheet(c: c),
+      ));
+
+  Future<void> _openShortcuts() => _menu(() => showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => const _ShortcutsSheet(),
       ));
 
   Future<void> _openTracks() => _menu(() => showModalBottomSheet(
@@ -496,6 +504,64 @@ class _Badge extends StatelessWidget {
 }
 
 /// A button that springs when pressed and glows when a remote focuses it.
+/// The player's keys at a glance (?).
+class _ShortcutsSheet extends StatelessWidget {
+  const _ShortcutsSheet();
+
+  static const groups = [
+    ('Playing', [
+      ('Space or K', 'Play or pause'),
+      ('← / →  or  J / L', 'Back 10 seconds / forward 30 seconds'),
+      ('Ctrl+→ or N', 'Next episode'),
+      ('S', 'Skip the intro or credits'),
+      ('[ / ] / \\', 'Slower / faster / normal speed'),
+      ('↑ / ↓ / M', 'Volume up / down / mute'),
+    ]),
+    ('Bedtime', [
+      ('T', 'Sleep timer'),
+      ('Z', 'Snooze: 15 more minutes on the sleep timer'),
+      ('D', 'Dim the screen; the sound plays on'),
+      ('Ctrl+Shift+P', 'Private viewing'),
+    ]),
+    ('Window', [
+      ('F / Esc', 'Full screen / leave it'),
+      ('Ctrl+Shift+M', 'Mini player'),
+      ('Ctrl+Shift+T', 'Keep on top'),
+      ('Ctrl+Shift+L', 'Click-through mini player'),
+      ('?', 'This list'),
+    ]),
+  ];
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Keyboard shortcuts', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+            for (final (title, rows) in groups) ...[
+              const SizedBox(height: 16),
+              Text(title.toUpperCase(),
+                  style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700, letterSpacing: 1.2, fontSize: 12)),
+              const SizedBox(height: 6),
+              for (final (keys, action) in rows)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: MergeSemantics(
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      SizedBox(
+                        width: 170,
+                        child: Text(keys, style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w600)),
+                      ),
+                      Expanded(child: Text(action, style: const TextStyle(color: AppTheme.subtle))),
+                    ]),
+                  ),
+                ),
+            ],
+          ]),
+        ),
+      );
+}
+
 class _IconBtn extends StatefulWidget {
   const _IconBtn({required this.tooltip, required this.icon, required this.onTap, this.size = 26, this.color, this.autofocus = false});
   final String tooltip;

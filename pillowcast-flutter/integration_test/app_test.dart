@@ -62,6 +62,16 @@ void main() {
     await tester.tap(find.text('Sign in with Plex'));
     await pumpUntil(tester, () => app.phase == Phase.ready, 'signing in', timeout: 30);
 
+    // ---- Bedtime setup, once after signing in
+    await pumpUntil(tester, () => find.text('Set up bedtime').evaluate().isNotEmpty, 'the bedtime setup');
+    await settle(tester);
+    await shot(tester, '1b-bedtime-setup');
+    await tester.tap(find.text('Start Go to Sleep with the screen dimmed'));
+    await tester.pump();
+    expect(Prefs.instance.getBool(Prefs.goToSleepDims), isTrue);
+    await tester.tap(find.text('Done'));
+    await pumpUntil(tester, () => find.text('Set up bedtime').evaluate().isEmpty, 'closing the bedtime setup');
+
     // ---- Home
     await pumpUntil(tester, () => find.text('Continue Watching').evaluate().isNotEmpty, 'the home screen');
     await settle(tester);

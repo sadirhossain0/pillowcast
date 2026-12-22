@@ -113,6 +113,9 @@ struct PlayerWindowView: View {
             poke()
         }
         .focusedSceneValue(\.player, controller)
+        .sheet(isPresented: Binding(get: { controller.showsShortcuts }, set: { controller.showsShortcuts = $0 })) {
+            PlayerShortcutsSheet { controller.showsShortcuts = false }
+        }
         .handlesExternalEvents(preferring: [], allowing: [])
         .navigationTitle(controller.title.isEmpty ? "Pillowcast" : controller.title)
         .frame(
@@ -299,9 +302,12 @@ struct ControlBar: View {
                         Image(systemName: volumeIcon).frame(width: 22)
                     }
                     .help(controller.isMuted ? "Unmute (M)" : "Mute (M)")
+                    .accessibilityLabel(controller.isMuted ? "Unmute" : "Mute")
                     Slider(value: $controller.volume, in: 0...1)
                         .controlSize(.mini)
                         .frame(width: 90)
+                        .accessibilityLabel("Volume")
+                        .accessibilityValue("\(Int((controller.volume * 100).rounded())) percent")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -310,6 +316,7 @@ struct ControlBar: View {
                         Image(systemName: "gobackward.10").font(.title2)
                     }
                     .help("Back 10 seconds (←)")
+                    .accessibilityLabel("Back 10 seconds")
                     Button { controller.togglePlayPause() } label: {
                         Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
                             .font(.system(size: 30))
@@ -317,16 +324,19 @@ struct ControlBar: View {
                             .frame(width: 36)
                     }
                     .help("Play/Pause (Space)")
+                    .accessibilityLabel(controller.isPlaying ? "Pause" : "Play")
                     Button { controller.skip(by: 30) } label: {
                         Image(systemName: "goforward.30").font(.title2)
                     }
                     .help("Forward 30 seconds (→)")
+                    .accessibilityLabel("Forward 30 seconds")
                 }
 
                 HStack(spacing: 16) {
                     if controller.nextItem != nil {
                         Button { controller.playNext() } label: { Image(systemName: "forward.end.fill") }
                             .help("Next episode (⌘→)")
+                            .accessibilityLabel("Next episode")
                     }
                     SpeedMenu(controller: controller)
                     TracksMenu(controller: controller)
@@ -337,16 +347,20 @@ struct ControlBar: View {
                             .foregroundStyle(controller.keepOnTop ? Theme.accent : .white)
                     }
                     .help(controller.keepOnTop ? "Keep on Top is on (⌃⌘T)" : "Keep on Top: stay above other windows (⌃⌘T)")
+                    .accessibilityLabel("Keep on Top")
+                    .accessibilityValue(controller.keepOnTop ? "On" : "Off")
                     Button { controller.toggleMiniPlayer() } label: {
                         Image(systemName: "rectangle.inset.bottomright.filled")
                     }
                     .help("Mini Player: a small window that stays on top (⇧⌘M)")
+                    .accessibilityLabel("Mini Player")
                     Button { controller.togglePictureInPicture() } label: {
                         Image(systemName: controller.isPiPActive ? "pip.exit" : "pip.enter")
                             .contentTransition(.symbolEffect(.replace))
                     }
                     .disabled(!controller.isPiPPossible && !controller.isPiPActive)
                     .help("Picture in Picture (⌥⌘P)")
+                    .accessibilityLabel(controller.isPiPActive ? "Exit Picture in Picture" : "Picture in Picture")
                     Button { controller.toggleFullScreen() } label: {
                         Image(systemName: controller.isFullScreen
                             ? "arrow.down.right.and.arrow.up.left"
@@ -354,6 +368,7 @@ struct ControlBar: View {
                             .contentTransition(.symbolEffect(.replace))
                     }
                     .help("Full Screen (F)")
+                    .accessibilityLabel(controller.isFullScreen ? "Exit Full Screen" : "Full Screen")
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
@@ -482,6 +497,17 @@ struct Scrubber: View {
         }
         .frame(height: 18)
         .disabled(controller.duration <= 0)
+        // VoiceOver: "Position, 12:04 of 42:10"; swipe up or down to move 30 seconds.
+        .accessibilityElement()
+        .accessibilityLabel("Position")
+        .accessibilityValue("\(formatTime(controller.currentTime)) of \(formatTime(controller.duration))")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: controller.skip(by: 30)
+            case .decrement: controller.skip(by: -10)
+            @unknown default: break
+            }
+        }
     }
 }
 
@@ -573,6 +599,8 @@ struct SleepTimerMenu: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Sleep Timer")
+        .accessibilityLabel("Sleep Timer")
+        .accessibilityValue(timer.isActive ? (timer.mode == .countdown ? "\(timer.shortLabel) left" : "On") : "Off")
     }
 }
 
@@ -617,6 +645,7 @@ struct TracksMenu: View {
         .fixedSize()
         .disabled(controller.item == nil)
         .help("Audio & Subtitles")
+        .accessibilityLabel("Audio and Subtitles")
     }
 }
 
@@ -837,6 +866,7 @@ struct MiniWindowMenu: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("See-through and click-through")
+        .accessibilityLabel("See-through and click-through")
     }
 }
 
@@ -909,6 +939,8 @@ struct SpeedMenu: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Playback Speed ([ slower, ] faster)")
+        .accessibilityLabel("Playback Speed")
+        .accessibilityValue(speedLabel(controller.speed))
     }
 }
 
@@ -963,6 +995,7 @@ struct MiniPlayerOverlay: View {
                     Image(systemName: "gobackward.10").font(.title2)
                 }
                 .help("Back 10 seconds")
+                .accessibilityLabel("Back 10 seconds")
                 Button { controller.togglePlayPause() } label: {
                     Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
                         .font(.system(size: 28))
@@ -970,10 +1003,12 @@ struct MiniPlayerOverlay: View {
                         .frame(width: 32)
                 }
                 .help("Play/Pause")
+                .accessibilityLabel(controller.isPlaying ? "Pause" : "Play")
                 Button { controller.skip(by: 30) } label: {
                     Image(systemName: "goforward.30").font(.title2)
                 }
                 .help("Forward 30 seconds")
+                .accessibilityLabel("Forward 30 seconds")
             }
 
             VStack(spacing: 0) {
@@ -984,6 +1019,7 @@ struct MiniPlayerOverlay: View {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
                     }
                     .help("Back to the full player (⇧⌘M)")
+                    .accessibilityLabel("Back to the full player")
                 }
                 .padding(.top, 8)
                 .padding(.trailing, 10)
@@ -1180,6 +1216,76 @@ struct PlaybackCommands: Commands {
                 Menu("Sleep Timer") {}.disabled(true)
                 Toggle("Autoplay Next Episode", isOn: .constant(false)).disabled(true)
             }
+
+            Divider()
+
+            Button("Keyboard Shortcuts") { player?.showsShortcuts.toggle() }
+                .keyboardShortcut("?", modifiers: [])
+                .disabled(player == nil)
         }
+    }
+}
+
+/// The player's keys at a glance (?).
+struct PlayerShortcutsSheet: View {
+    let done: () -> Void
+
+    static let groups: [(String, [(keys: String, action: String)])] = [
+        ("Playing", [
+            ("Space", "Play or pause"),
+            ("← / →", "Back 10 seconds / forward 30 seconds"),
+            ("⌘→", "Next episode"),
+            ("S", "Skip the intro or credits"),
+            ("[ / ] / \\", "Slower / faster / normal speed"),
+            ("↑ / ↓ / M", "Volume up / down / mute"),
+        ]),
+        ("Bedtime", [
+            ("Z", "Snooze: 15 more minutes on the sleep timer"),
+            ("D", "Dim the screen; the sound plays on"),
+            ("⌃⌘P", "Private viewing"),
+        ]),
+        ("Window", [
+            ("F / Esc", "Full screen / leave it"),
+            ("⇧⌘M", "Mini player"),
+            ("⌥⌘P", "Picture in Picture"),
+            ("⌃⌘T", "Keep on top"),
+            ("⌃⌘L", "Click-through mini player"),
+            ("?", "This list"),
+        ]),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Keyboard Shortcuts")
+                .font(.title2.weight(.semibold))
+            Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 7) {
+                ForEach(Self.groups, id: \.0) { title, rows in
+                    GridRow {
+                        Text(title.uppercased())
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(Theme.accent)
+                            .padding(.top, 8)
+                            .gridCellColumns(2)
+                    }
+                    ForEach(rows, id: \.keys) { row in
+                        GridRow {
+                            Text(row.keys)
+                                .font(.callout.monospaced().weight(.semibold))
+                                .gridColumnAlignment(.trailing)
+                            Text(row.action)
+                                .foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+            HStack {
+                Spacer()
+                Button("Done", action: done)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(24)
+        .frame(width: 440)
     }
 }

@@ -74,6 +74,11 @@ class _HomeScreenState extends State<HomeScreen> {
         padding: const EdgeInsets.only(bottom: 48),
         children: [
           if (feature != null) _Banner(item: feature),
+          if (app.offlineServers.isNotEmpty && app.connectedServers.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.fromLTRB(pagePadding(context), 20, pagePadding(context), 0),
+              child: _OfflineNotice(servers: app.offlineServers),
+            ),
           ListenableBuilder(
             listenable: SleepJournal.shared,
             builder: (context, _) {
@@ -123,6 +128,52 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// "Living Room is offline, so its shows aren't here." With a way to try again.
+class _OfflineNotice extends StatelessWidget {
+  const _OfflineNotice({required this.servers});
+  final List<ServerState> servers;
+
+  static String headline(List<String> names) {
+    final list = names.length <= 2 ? names.join(' and ') : '${names.length} of your servers';
+    return names.length == 1 ? '$list is offline, so its shows aren\'t here.' : '$list are offline, so their shows aren\'t here.';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.read<AppModel>();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppTheme.offline.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.offline.withValues(alpha: 0.25)),
+      ),
+      child: Row(children: [
+        const Icon(Icons.wifi_off_rounded, color: AppTheme.offline),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(headline([for (final s in servers) s.name]), style: const TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 2),
+            const Text('Check that the server\'s computer is awake and Plex Media Server is running.',
+                style: TextStyle(color: AppTheme.subtle, fontSize: 12)),
+          ]),
+        ),
+        const SizedBox(width: 8),
+        TextButton.icon(
+          icon: const Icon(Icons.refresh),
+          label: const Text('Try Again'),
+          onPressed: () async {
+            for (final s in servers) {
+              await app.reconnect(s.id);
+            }
+          },
+        ),
+      ]),
     );
   }
 }
