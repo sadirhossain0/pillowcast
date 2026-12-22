@@ -177,6 +177,7 @@ Future<void> pumpUntil(WidgetTester tester, bool Function() done, String what, {
               'sleep ${c.sleepTimer.mode}, up next ${c.upNextSecondsLeft}, error ${c.errorMessage}';
       debugPrint('Last requests:\n  ${fake.requests.reversed.take(12).toList().reversed.join('\n  ')}');
       debugPrint('mpv:\n  ${c?.recentLog.join('\n  ')}');
+      if (c != null) debugPrint('mpv output: ${c.audioOutputLog ?? 'no AO yet'}; ${c.videoOutputLog ?? 'no VO yet'}');
       fail('Timed out waiting for $what ($state)');
     }
     await tester.pump(const Duration(milliseconds: 100));

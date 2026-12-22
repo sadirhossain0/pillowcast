@@ -142,7 +142,9 @@ jobs:
       - run: flutter analyze
       - run: flutter test
       - name: Play video in the real app (Linux)
-        run: xvfb-run -a -s "-screen 0 1600x1000x24" flutter test integration_test/app_test.dart -d linux
+        # No sound server here, and mpv's PipeWire output sometimes hangs starting up without one,
+        # leaving the video "playing" but stuck. A null output keeps audio decoding and timing.
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" flutter test integration_test/app_test.dart -d linux --dart-define=PILLOWCAST_AO=null
       - uses: actions/upload-artifact@v4
         if: always()
         with:
