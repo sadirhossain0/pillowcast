@@ -95,7 +95,7 @@ void main() {
 
     // ---- Managing it, as the server's owner
     final manage = find.text('Manage');
-    await tester.ensureVisible(manage);
+    await Scrollable.ensureVisible(tester.element(manage), alignment: 0.5);
     await settle(tester);
     await tester.tap(manage);
     await pumpUntil(tester, () => find.text('Delete…').evaluate().isNotEmpty, 'the Manage menu');
@@ -125,7 +125,8 @@ void main() {
     await pumpUntil(tester, () => fake.prefs['allowMediaDeletion'] == 'false', 'changing a server setting');
     navigatorKey.currentState!.pop();
     await settle(tester);
-    await tester.ensureVisible(play.first);
+    // To the middle: at the top of a short screen it would be under the title bar.
+    await Scrollable.ensureVisible(tester.element(play.first), alignment: 0.5);
     await settle(tester);
 
     // ---- Play: episode 2 resumes at 0:12
