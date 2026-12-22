@@ -34,6 +34,7 @@ class Prefs extends ChangeNotifier {
   static const hideSubtitlesWhenSleeping = 'hideSubtitlesWhenSleeping';
   static const goToSleepMinutes = 'goToSleepMinutes';
   static const goToSleepDims = 'goToSleepDimsScreen';
+  static const didBedtimeSetup = 'didBedtimeSetup';
 
   static const _defaults = <String, Object>{
     quality: 'original',
@@ -56,6 +57,7 @@ class Prefs extends ChangeNotifier {
     hideSubtitlesWhenSleeping: false,
     goToSleepMinutes: 60,
     goToSleepDims: false,
+    didBedtimeSetup: false,
     autoUpdate: true,
   };
 

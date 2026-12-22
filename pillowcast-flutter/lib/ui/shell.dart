@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/platform.dart';
+import '../core/prefs.dart';
 import '../core/updater.dart';
 import '../core/plex_models.dart';
 import '../state/app_model.dart';
@@ -64,6 +65,18 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   Destination dest = const HomeDest();
+
+  @override
+  void initState() {
+    super.initState();
+    // Once, after signing in: choose how bedtime works.
+    if (!Prefs.instance.getBool(Prefs.didBedtimeSetup)) {
+      Prefs.instance.setBool(Prefs.didBedtimeSetup, true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) showBedtimeSetup(context);
+      });
+    }
+  }
 
   void go(Destination d) => setState(() => dest = d);
 
