@@ -13,9 +13,11 @@ struct PlayerWindowView: View {
     @ViewState private var hoveringControls = false
     @ViewState private var mouseInside = false
     @ViewState private var hideTask: Task<Void, Never>?
+    /// A menu opened from the controls: they stay put under it, though the mouse has left them.
+    @ViewState private var menuOpen = false
 
     private var showChrome: Bool {
-        controlsVisible || !controller.isPlaying || controller.errorMessage != nil
+        controlsVisible || menuOpen || !controller.isPlaying || controller.errorMessage != nil
     }
 
     var body: some View {
@@ -101,10 +103,18 @@ struct PlayerWindowView: View {
                 poke()
             case .ended:
                 mouseInside = false
-                if controller.isPlaying, !hoveringControls {
+                if controller.isPlaying, !hoveringControls, !menuOpen {
                     withAnimation(.easeOut(duration: 0.3)) { controlsVisible = false }
                 }
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { _ in
+            menuOpen = controlsVisible
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in
+            guard menuOpen else { return }
+            menuOpen = false
+            poke()
         }
         .onChange(of: showChrome) { _, visible in controller.setWindowChromeVisible(visible) }
         .task {
@@ -131,7 +141,7 @@ struct PlayerWindowView: View {
         hideTask?.cancel()
         hideTask = Task {
             try? await Task.sleep(for: .seconds(3))
-            guard !Task.isCancelled, controller.isPlaying, !hoveringControls else { return }
+            guard !Task.isCancelled, controller.isPlaying, !hoveringControls, !menuOpen else { return }
             withAnimation(.easeOut(duration: 0.4)) { controlsVisible = false }
             if mouseInside { NSCursor.setHiddenUntilMouseMoves(true) }
         }
@@ -287,17 +297,9 @@ struct ControlBar: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 12) {
-                Text(formatTime(controller.currentTime))
-                    .frame(minWidth: 52, alignment: .trailing)
-                Scrubber(controller: controller)
-                Text("-" + formatTime(max(0, controller.duration - controller.currentTime)))
-                    .frame(minWidth: 52, alignment: .leading)
-            }
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.white.opacity(0.75))
+            TimeRow(controller: controller)
 
-            HStack(spacing: 0) {
+            HStack(spacing: 14) {
                 HStack(spacing: 8) {
                     Button { controller.isMuted.toggle() } label: {
                         Image(systemName: volumeIcon).frame(width: 22)
@@ -306,7 +308,7 @@ struct ControlBar: View {
                     .accessibilityLabel(controller.isMuted ? "Unmute" : "Mute")
                     Slider(value: $controller.volume, in: 0...1)
                         .controlSize(.mini)
-                        .frame(width: 90)
+                        .frame(minWidth: 36, maxWidth: 90)
                         .accessibilityLabel("Volume")
                         .accessibilityValue("\(Int((controller.volume * 100).rounded())) percent")
                 }
@@ -386,6 +388,23 @@ struct ControlBar: View {
                 .strokeBorder(.white.opacity(0.1))
         )
         .environment(\.colorScheme, .dark)
+    }
+}
+
+/// The times around the scrubber. A view of its own, so the moving clock doesn't redraw the buttons and menus.
+private struct TimeRow: View {
+    let controller: PlayerController
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(formatTime(controller.currentTime))
+                .frame(minWidth: 52, alignment: .trailing)
+            Scrubber(controller: controller)
+            Text("-" + formatTime(max(0, controller.duration - controller.currentTime)))
+                .frame(minWidth: 52, alignment: .leading)
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(.white.opacity(0.75))
     }
 }
 
@@ -585,23 +604,36 @@ struct SleepTimerMenu: View {
     let timer: SleepTimer
 
     var body: some View {
-        Menu {
-            SleepTimerMenuContent(timer: timer)
-        } label: {
-            HStack(spacing: 5) {
+        HStack(spacing: 5) {
+            Menu {
+                SleepTimerMenuContent(timer: timer)
+            } label: {
                 Image(systemName: timer.isActive ? "moon.zzz.fill" : "moon.zzz")
-                if timer.mode == .countdown {
-                    Text(timer.shortLabel).font(.callout.monospacedDigit())
-                }
+                    .foregroundStyle(timer.isActive ? Theme.accent : .white.opacity(0.85))
             }
-            .foregroundStyle(timer.isActive ? Theme.accent : .white.opacity(0.85))
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Sleep Timer")
+            .accessibilityLabel("Sleep Timer")
+            .accessibilityValue(timer.isActive ? "On" : "Off")
+            if timer.mode == .countdown { SleepCountdown(timer: timer) }
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("Sleep Timer")
-        .accessibilityLabel("Sleep Timer")
-        .accessibilityValue(timer.isActive ? (timer.mode == .countdown ? "\(timer.shortLabel) left" : "On") : "Off")
+    }
+}
+
+/// The time left, beside the menu rather than in its label: every change to a label rebuilds the menu,
+/// and it flickers when that happens while it's open.
+private struct SleepCountdown: View {
+    let timer: SleepTimer
+
+    var body: some View {
+        Text(timer.shortLabel)
+            .font(.callout.monospacedDigit())
+            .foregroundStyle(Theme.accent)
+            .lineLimit(1)
+            .fixedSize()
+            .accessibilityLabel("\(timer.shortLabel) left")
     }
 }
 
@@ -677,7 +709,7 @@ struct SleepBanners: View {
     var body: some View {
         let timer = controller.sleepTimer
         let compact = controller.isMiniPlayer
-        let lastMinute = timer.mode == .countdown && timer.remaining <= SleepTimer.fadeDuration
+        let lastMinute = timer.mode == .countdown && TimeInterval(timer.secondsLeft) <= SleepTimer.fadeDuration
         ZStack {
             if let left = controller.stillWatchingLeft {
                 StillWatchingCard(controller: controller, secondsLeft: left, compact: compact)
@@ -687,7 +719,7 @@ struct SleepBanners: View {
             } else if lastMinute {
                 HStack(spacing: 12) {
                     Image(systemName: "moon.zzz.fill").foregroundStyle(Theme.accent)
-                    Text("Pausing in \(formatTime(timer.remaining.rounded(.up)))")
+                    Text("Pausing in \(formatTime(TimeInterval(timer.secondsLeft)))")
                         .monospacedDigit()
                     Button("+\(SleepTimer.snoozeMinutes) min") { timer.extend(minutes: SleepTimer.snoozeMinutes) }
                         .buttonStyle(.borderedProminent)

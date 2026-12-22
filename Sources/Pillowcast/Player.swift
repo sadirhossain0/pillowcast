@@ -122,7 +122,14 @@ final class SleepTimer {
     }
 
     private(set) var mode: Mode = .off
-    private(set) var remaining: TimeInterval = 0
+    private(set) var remaining: TimeInterval = 0 {
+        didSet {
+            let seconds = Int(remaining.rounded(.up))
+            if seconds != secondsLeft { secondsLeft = seconds }
+        }
+    }
+    /// `remaining` in whole seconds. Views show this one: it changes once a second, not on every tick.
+    private(set) var secondsLeft = 0
     private(set) var chosenMinutes: Int?
     /// "After N more episodes": how many still play after the current video.
     private(set) var itemsLeft = 0
@@ -149,7 +156,7 @@ final class SleepTimer {
         switch mode {
         case .off: ""
         case .endOfItem: itemsLeft == 0 ? "End" : "+\(itemsLeft)"
-        case .countdown: formatTime(remaining.rounded(.up))
+        case .countdown: formatTime(TimeInterval(secondsLeft))
         }
     }
 
