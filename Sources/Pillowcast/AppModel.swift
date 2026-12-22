@@ -58,6 +58,8 @@ final class AppModel {
     // MARK: Servers in use
 
     var connectedServers: [PlexServer] { servers.compactMap(\.connection) }
+    /// Servers that didn't answer (not those still connecting).
+    var offlineServers: [ServerState] { servers.filter { !$0.isOnline && !$0.isConnecting } }
     /// The first server that answered (yours, when it's online).
     var server: PlexServer? { connectedServers.first }
     var libraries: [PlexLibrary] { servers.flatMap(\.libraries) }

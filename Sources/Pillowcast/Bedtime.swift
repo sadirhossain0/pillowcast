@@ -663,6 +663,110 @@ struct DozeBanner: View {
     }
 }
 
+/// Go to Sleep: one click for bedtime. It plays the Sleep Mix, or else what you were last watching,
+/// with the sleep timer from Bedtime settings and, if chosen there, the screen dimmed.
+enum GoToSleep {
+    static let timerChoices = [0, 15, 30, 45, 60, 90, 120]
+
+    struct Plan: Equatable {
+        /// The Sleep Mix, or this video (from Continue Watching).
+        var item: PlexItem?
+        var minutes: Int
+        var dims: Bool
+
+        var request: PlayRequest {
+            var request: PlayRequest
+            if let item {
+                request = PlayRequest(ratingKey: item.ratingKey, serverID: item.serverID)
+                request.sleepMinutes = minutes > 0 ? minutes : nil
+            } else {
+                request = .sleepMix(minutes: minutes)
+            }
+            request.startDimmed = dims
+            return request
+        }
+
+        /// "Your Sleep Mix · 60-minute sleep timer · screen dimmed"
+        var summary: String {
+            var parts: [String] = []
+            if let item {
+                if item.type == "episode", let show = item.grandparentTitle {
+                    let code = item.parentIndex.map { "S\($0) E\(item.index ?? 0)" }
+                    parts.append([show, code].compactMap { $0 }.joined(separator: " "))
+                } else {
+                    parts.append(item.title)
+                }
+            } else {
+                let count = SleepMix.shared.shows.count
+                parts.append("Your Sleep Mix (\(count) \(count == 1 ? "show" : "shows"))")
+            }
+            parts.append(minutes > 0 ? "\(minutes)-minute sleep timer" : "no sleep timer")
+            if dims { parts.append("screen dimmed") }
+            return parts.joined(separator: " · ")
+        }
+    }
+
+    static var minutes: Int {
+        UserDefaults.standard.object(forKey: Prefs.goToSleepMinutes) as? Int ?? 60
+    }
+
+    static func plan(continueItems: [PlexItem]) -> Plan? {
+        let dims = UserDefaults.standard.bool(forKey: Prefs.goToSleepDims)
+        if !SleepMix.shared.shows.isEmpty { return Plan(item: nil, minutes: minutes, dims: dims) }
+        guard let item = continueItems.first(where: \.isPlayable) else { return nil }
+        return Plan(item: item, minutes: minutes, dims: dims)
+    }
+}
+
+/// On Home: start bedtime in one click.
+struct GoToSleepCard: View {
+    let plan: GoToSleep.Plan
+    @Environment(\.openWindow) private var openWindow
+    // Read so the card updates as Bedtime settings change.
+    @AppStorage(Prefs.goToSleepMinutes) private var minutes = 60
+    @AppStorage(Prefs.goToSleepDims) private var dims = false
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "bed.double.fill")
+                .font(.system(size: 18))
+                .foregroundStyle(Theme.accent)
+                .frame(width: 40, height: 40)
+                .background(Theme.accent.opacity(0.16), in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Ready for bed?")
+                    .font(.headline)
+                Text(current.summary)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 8)
+            Button { openWindow(value: current.request) } label: {
+                Label("Go to Sleep", systemImage: "moon.zzz.fill")
+            }
+            .buttonStyle(PillButtonStyle(prominent: true))
+            .keyboardShortcut("s", modifiers: [.command, .shift])
+            .help("Start bedtime now (⇧⌘S). Change the timer and dimming in Settings → Bedtime.")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.06))
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var current: GoToSleep.Plan {
+        var plan = plan
+        plan.minutes = minutes
+        plan.dims = dims
+        return plan
+    }
+}
+
 /// On a title's page: pick up from where you dozed off.
 struct DozeResumeButton: View {
     let record: DozeRecord

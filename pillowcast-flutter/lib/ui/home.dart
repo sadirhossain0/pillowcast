@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/bedtime.dart';
+import '../core/links.dart';
 import '../core/plex_models.dart';
+import '../core/prefs.dart';
 import '../state/app_model.dart';
 import 'detail.dart';
 import 'nav.dart';
@@ -72,6 +74,11 @@ class _HomeScreenState extends State<HomeScreen> {
         padding: const EdgeInsets.only(bottom: 48),
         children: [
           if (feature != null) _Banner(item: feature),
+          if (app.offlineServers.isNotEmpty && app.connectedServers.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.fromLTRB(pagePadding(context), 20, pagePadding(context), 0),
+              child: _OfflineNotice(servers: app.offlineServers),
+            ),
           ListenableBuilder(
             listenable: SleepJournal.shared,
             builder: (context, _) {
@@ -79,6 +86,20 @@ class _HomeScreenState extends State<HomeScreen> {
               if (record == null) return const SizedBox.shrink();
               final pad = pagePadding(context);
               return Padding(padding: EdgeInsets.fromLTRB(pad, 20, pad, 0), child: DozeCard(record: record));
+            },
+          ),
+          ListenableBuilder(
+            listenable: Listenable.merge([SleepMix.shared, Prefs.instance]),
+            builder: (context, _) {
+              final plan = GoToSleep.plan(
+                continueWatching: continueWatching,
+                mixCount: SleepMix.shared.shows.length,
+                minutes: Prefs.instance.getInt(Prefs.goToSleepMinutes),
+                dims: Prefs.instance.getBool(Prefs.goToSleepDims),
+              );
+              if (plan == null) return const SizedBox.shrink();
+              final pad = pagePadding(context);
+              return Padding(padding: EdgeInsets.fromLTRB(pad, 20, pad, 0), child: _GoToSleepCard(plan: plan));
             },
           ),
           if (continueWatching.isNotEmpty)
@@ -106,6 +127,87 @@ class _HomeScreenState extends State<HomeScreen> {
               child: StatusMessage(text: 'Nothing here yet. Add some movies or shows to your Plex server.', icon: Icons.movie_filter_outlined),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// "Living Room is offline, so its shows aren't here." With a way to try again.
+class _OfflineNotice extends StatelessWidget {
+  const _OfflineNotice({required this.servers});
+  final List<ServerState> servers;
+
+  static String headline(List<String> names) {
+    final list = names.length <= 2 ? names.join(' and ') : '${names.length} of your servers';
+    return names.length == 1 ? '$list is offline, so its shows aren\'t here.' : '$list are offline, so their shows aren\'t here.';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.read<AppModel>();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppTheme.offline.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.offline.withValues(alpha: 0.25)),
+      ),
+      child: Row(children: [
+        const Icon(Icons.wifi_off_rounded, color: AppTheme.offline),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(headline([for (final s in servers) s.name]), style: const TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 2),
+            const Text('Check that the server\'s computer is awake and Plex Media Server is running.',
+                style: TextStyle(color: AppTheme.subtle, fontSize: 12)),
+          ]),
+        ),
+        const SizedBox(width: 8),
+        TextButton.icon(
+          icon: const Icon(Icons.refresh),
+          label: const Text('Try Again'),
+          onPressed: () async {
+            for (final s in servers) {
+              await app.reconnect(s.id);
+            }
+          },
+        ),
+      ]),
+    );
+  }
+}
+
+/// Start bedtime in one tap.
+class _GoToSleepCard extends StatelessWidget {
+  const _GoToSleepCard({required this.plan});
+  final GoToSleep plan;
+
+  @override
+  Widget build(BuildContext context) {
+    final button = PrimaryButton(
+      icon: Icons.bedtime_rounded,
+      label: 'Go to Sleep',
+      onPressed: () => unawaited(play(context, plan.request)),
+    );
+    final text = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Ready for bed?', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+      const SizedBox(height: 2),
+      Text(plan.summary, style: const TextStyle(color: AppTheme.subtle)),
+    ]);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(color: AppTheme.card, borderRadius: BorderRadius.circular(16)),
+      child: LayoutBuilder(
+        builder: (context, box) => box.maxWidth < 460
+            ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [text, const SizedBox(height: 12), button])
+            : Row(children: [
+                const Icon(Icons.bed_rounded, color: AppTheme.accent, size: 28),
+                const SizedBox(width: 14),
+                Expanded(child: text),
+                const SizedBox(width: 12),
+                button,
+              ]),
       ),
     );
   }

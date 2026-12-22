@@ -25,6 +25,8 @@ struct PlayRequest: Codable, Hashable {
     var sleepAfterEpisodes: Int? = nil
     /// Start here (seconds) instead of the saved position.
     var startAt: Double? = nil
+    /// Start with the screen dimmed and the sound playing (Go to Sleep).
+    var startDimmed = false
 }
 
 /// Timeline preview thumbnails from the server's BIF file: a small JPEG every few seconds.
@@ -462,6 +464,10 @@ final class PlayerController {
         PlayerRegistry.shared.add(self)
         isPrivate = request.isPrivate
         startRequestedSleepTimer(request)
+        if request.startDimmed {
+            isScreenDimmed = true
+            flash("Screen dimmed. Press D to bring the picture back.")
+        }
         if let url = request.testURL {
             title = url.lastPathComponent.isEmpty ? "Test Stream" : url.lastPathComponent
             subtitle = "Test stream"
@@ -820,6 +826,8 @@ final class PlayerController {
 
     /// The screen goes dark while the sound plays on. Moving the mouse shows the controls over it as usual.
     private(set) var isScreenDimmed = false
+    /// The keyboard shortcuts sheet (?).
+    var showsShortcuts = false
 
     func toggleScreenDimmed() {
         isScreenDimmed.toggle()

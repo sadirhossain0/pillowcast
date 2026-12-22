@@ -18,6 +18,8 @@ class PlayRequest {
   final bool isPrivate;
   final int? sleepMinutes;
   final int? sleepAfterEpisodes;
+  /// Start with the screen dimmed and the sound playing (Go to Sleep).
+  final bool startDimmed;
 
   const PlayRequest({
     required this.ratingKey,
@@ -31,12 +33,13 @@ class PlayRequest {
     this.isPrivate = false,
     this.sleepMinutes,
     this.sleepAfterEpisodes,
+    this.startDimmed = false,
   });
 
   factory PlayRequest.mix(int minutes) =>
       PlayRequest(ratingKey: 'sleep-mix', resume: false, sleepMix: true, isPrivate: true, sleepMinutes: minutes > 0 ? minutes : null);
 
-  PlayRequest copyWith({bool? isPrivate, int? sleepMinutes, int? sleepAfterEpisodes}) => PlayRequest(
+  PlayRequest copyWith({bool? isPrivate, int? sleepMinutes, int? sleepAfterEpisodes, bool? startDimmed}) => PlayRequest(
         ratingKey: ratingKey,
         serverID: serverID,
         resume: resume,
@@ -47,7 +50,49 @@ class PlayRequest {
         isPrivate: isPrivate ?? this.isPrivate,
         sleepMinutes: sleepMinutes ?? this.sleepMinutes,
         sleepAfterEpisodes: sleepAfterEpisodes ?? this.sleepAfterEpisodes,
+        startDimmed: startDimmed ?? this.startDimmed,
       );
+}
+
+/// Go to Sleep: one tap for bedtime. It plays the Sleep Mix, or else what you were last watching,
+/// with the sleep timer from Bedtime settings and, if chosen there, the screen dimmed.
+class GoToSleep {
+  GoToSleep._({this.item, required this.minutes, required this.dims, required this.mixCount});
+
+  static const timerChoices = [0, 15, 30, 45, 60, 90, 120];
+
+  /// The video to play, or null for the Sleep Mix.
+  final PlexItem? item;
+  final int minutes;
+  final bool dims;
+  final int mixCount;
+
+  /// Null when there's nothing to start: an empty Sleep Mix and nothing in Continue Watching.
+  static GoToSleep? plan({required List<PlexItem> continueWatching, required int mixCount, required int minutes, required bool dims}) {
+    if (mixCount > 0) return GoToSleep._(minutes: minutes, dims: dims, mixCount: mixCount);
+    final item = continueWatching.where((i) => i.isPlayable).firstOrNull;
+    if (item == null) return null;
+    return GoToSleep._(item: item, minutes: minutes, dims: dims, mixCount: 0);
+  }
+
+  PlayRequest get request {
+    final i = item;
+    final base = i == null
+        ? PlayRequest.mix(minutes)
+        : PlayRequest(ratingKey: i.ratingKey, serverID: i.serverID, sleepMinutes: minutes > 0 ? minutes : null);
+    return base.copyWith(startDimmed: dims);
+  }
+
+  /// "Your Sleep Mix (3 shows) · 60-minute sleep timer · screen dimmed"
+  String get summary {
+    final i = item;
+    final what = i == null
+        ? 'Your Sleep Mix ($mixCount ${mixCount == 1 ? 'show' : 'shows'})'
+        : i.type == 'episode' && i.grandparentTitle != null
+            ? '${i.grandparentTitle} S${i.parentIndex ?? 0} E${i.index ?? 0}'
+            : i.title;
+    return [what, minutes > 0 ? '$minutes-minute sleep timer' : 'no sleep timer', if (dims) 'screen dimmed'].join(' · ');
+  }
 }
 
 /// A sleep timer setting, from the menus or from a link.

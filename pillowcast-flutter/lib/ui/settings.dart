@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/bedtime.dart';
+import '../core/links.dart';
 import '../core/platform.dart';
 import '../core/plex_api.dart';
 import '../core/plex_models.dart';
@@ -122,6 +123,12 @@ class SettingsScreen extends StatelessWidget {
             ('box', 'A dark box'),
             ('none', 'Nothing'),
           ], (v) => prefs.setString(Prefs.subtitleBackground, v)),
+        ]),
+        section('Go to Sleep', [
+          choice('Sleep timer', prefs.getInt(Prefs.goToSleepMinutes),
+              [for (final m in GoToSleep.timerChoices) (m, m == 0 ? 'None' : '$m minutes')], (m) => prefs.setInt(Prefs.goToSleepMinutes, m)),
+          toggle('Start with the screen dimmed', Prefs.goToSleepDims,
+              subtitle: 'The Go to Sleep button on Home plays your Sleep Mix, or what you were last watching if the mix is empty.'),
         ]),
         section('Bedtime', [
           toggle('Fade the sound out before the sleep timer ends', Prefs.sleepFade),
@@ -272,3 +279,56 @@ Future<void> _switchTo(BuildContext context, PlexHomeUser profile) async {
     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
   }
 }
+
+/// Shown once after signing in: the few bedtime choices that matter most. All of them are in Settings too.
+Future<void> showBedtimeSetup(BuildContext context) => showDialog(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Set up bedtime'),
+        content: SizedBox(
+          width: 480,
+          child: ListenableBuilder(
+            listenable: Prefs.instance,
+            builder: (context, _) {
+              final prefs = Prefs.instance;
+              Widget choice<T>(String title, T value, List<(T, String)> options, void Function(T) onChanged) => ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(title),
+                    trailing: DropdownButton<T>(
+                      value: value,
+                      underline: const SizedBox.shrink(),
+                      items: [for (final (v, t) in options) DropdownMenuItem(value: v, child: Text(t))],
+                      onChanged: (v) {
+                        if (v != null) onChanged(v);
+                      },
+                    ),
+                  );
+              Widget toggle(String title, String key) => SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(title),
+                    value: prefs.getBool(key),
+                    onChanged: (v) => prefs.setBool(key, v),
+                  );
+              return SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('You can change these any time in Settings.', style: TextStyle(color: AppTheme.subtle)),
+                  const SizedBox(height: 8),
+                  choice('Go to Sleep starts a sleep timer of', prefs.getInt(Prefs.goToSleepMinutes),
+                      [for (final m in GoToSleep.timerChoices) (m, m == 0 ? 'None' : '$m minutes')], (m) => prefs.setInt(Prefs.goToSleepMinutes, m)),
+                  toggle('Start Go to Sleep with the screen dimmed', Prefs.goToSleepDims),
+                  toggle('Fade the sound out as the timer runs out', Prefs.sleepFade),
+                  if (prefs.getBool(Prefs.sleepFade))
+                    choice('Fade over the last', prefs.getInt(Prefs.sleepFadeMinutes),
+                        [for (final m in SleepTimer.fadeChoices) (m, m == 1 ? '1 minute' : '$m minutes')], (m) => prefs.setInt(Prefs.sleepFadeMinutes, m)),
+                  toggle('Turn subtitles off when a sleep timer starts', Prefs.hideSubtitlesWhenSleeping),
+                  const SizedBox(height: 8),
+                  const Text('Tip: add comfort shows to your Sleep Mix, and Go to Sleep plays them at random.',
+                      style: TextStyle(color: AppTheme.subtle, fontSize: 12)),
+                ]),
+              );
+            },
+          ),
+        ),
+        actions: [FilledButton(autofocus: true, onPressed: () => Navigator.pop(c), child: const Text('Done'))],
+      ),
+    );
