@@ -364,6 +364,16 @@ final class PlayerController {
     /// end mustn't be taken for the new one's. A seek made meanwhile is where the new one starts.
     @ObservationIgnored private var isAwaitingServer = false
     @ObservationIgnored private var seekWhileAwaiting: Double?
+    /// Plex drops a stream nobody has read for a few minutes, and AVPlayer then waits on it forever.
+    private static let reconnectAfterPause: TimeInterval = 120
+    private static let reconnectAfterStall: Duration = .seconds(20)
+    /// When this stream was paused; nil while it plays, and until it first has.
+    @ObservationIgnored private var pausedAt: Date?
+    @ObservationIgnored private var streamHasPlayed = false
+    @ObservationIgnored private var streamLost = false
+    @ObservationIgnored private var stallTask: Task<Void, Never>?
+    /// The seek under way: until it lands, AVPlayer still reports the old position.
+    @ObservationIgnored private var activeSeek: UUID?
     @ObservationIgnored private var lastReport = Date.distantPast
     @ObservationIgnored private var upNextTask: Task<Void, Never>?
     @ObservationIgnored private var remoteTargets: [(MPRemoteCommand, Any)] = []
@@ -556,6 +566,11 @@ final class PlayerController {
 
     private func startStream(at position: Double) {
         guard let server, let item else { return }
+        stallTask?.cancel()
+        pausedAt = nil
+        streamHasPlayed = false
+        streamLost = false
+        activeSeek = nil
         sessionID = UUID().uuidString
         let quality = StreamQuality.current
         let url: URL
@@ -665,10 +680,20 @@ final class PlayerController {
             }
             updateNowPlaying()
         case .failed:
+            // Lost while paused: play() opens it again, rather than it starting up by itself.
+            if pausedAt != nil {
+                streamLost = true
+                return
+            }
             // A file that looked playable directly may still trip AVPlayer up: retry once through Plex's transcoder.
             if !isTranscoding, item != nil, !forceTranscode {
                 forceTranscode = true
                 startStream(at: currentTime)
+                return
+            }
+            // It was playing, so the server has dropped it: ask for a new one.
+            if streamHasPlayed {
+                reconnect()
                 return
             }
             fail(playbackFailureMessage(error))
@@ -703,8 +728,9 @@ final class PlayerController {
     // MARK: Time & state
 
     private func timeControlChanged(_ status: AVPlayer.TimeControlStatus) {
-        isBuffering = status == .waitingToPlayAtSpecifiedRate
+        isBuffering = status == .waitingToPlayAtSpecifiedRate || (isAwaitingServer && errorMessage == nil)
         let playing = status != .paused
+        watchForStall(status)
         guard playing != isPlaying else { return }
         isPlaying = playing
         if playing {
@@ -719,8 +745,42 @@ final class PlayerController {
         updateNowPlaying()
     }
 
+    /// Reconnects when a stream that has been playing stops arriving. A new stream has to play before it
+    /// counts, so a server that is down or slow to start isn't asked over and over.
+    private func watchForStall(_ status: AVPlayer.TimeControlStatus) {
+        stallTask?.cancel()
+        guard !isAwaitingServer else { return }
+        switch status {
+        case .playing:
+            streamHasPlayed = true
+            pausedAt = nil
+        case .paused:
+            if streamHasPlayed, pausedAt == nil { pausedAt = Date() }
+        case .waitingToPlayAtSpecifiedRate:
+            pausedAt = nil
+            guard streamHasPlayed else { return }
+            let session = sessionID
+            stallTask = Task { [weak self] in
+                try? await Task.sleep(for: Self.reconnectAfterStall)
+                guard !Task.isCancelled, let self, !self.isShutDown, self.sessionID == session,
+                      !self.isAwaitingServer, self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+                else { return }
+                self.reconnect()
+            }
+        @unknown default:
+            break
+        }
+    }
+
+    /// A fresh stream from the server, from the same place.
+    private func reconnect() {
+        errorMessage = nil
+        isBuffering = true
+        restartStream(at: currentTime)
+    }
+
     private func tick(_ seconds: Double) {
-        guard seconds.isFinite, pendingSeek == nil, !isAwaitingServer, !isScrubbing else { return }
+        guard seconds.isFinite, pendingSeek == nil, activeSeek == nil, !isAwaitingServer, !isScrubbing else { return }
         currentTime = seconds
         updateMarker(at: seconds)
         if isPlaying, Date().timeIntervalSince(lastReport) > 10 { report(state: "playing") }
@@ -818,6 +878,12 @@ final class PlayerController {
         }
         pausedBySleepTimer = false
         quietKey = nil
+        // Already being opened: it plays as soon as it's ready.
+        if isAwaitingServer, errorMessage == nil { return }
+        if let pausedAt, streamLost || -pausedAt.timeIntervalSinceNow > Self.reconnectAfterPause {
+            reconnect()
+            return
+        }
         player.play()
     }
 
@@ -862,10 +928,11 @@ final class PlayerController {
     }
 
     func skip(by seconds: Double) {
-        seek(to: currentTime + seconds)
+        seek(to: currentTime + seconds, exactly: false)
     }
 
-    func seek(to seconds: Double) {
+    /// Finding the exact frame can take a second or more; a skip or a drag lands within two seconds instead.
+    func seek(to seconds: Double, exactly: Bool = true) {
         let upper = duration > 1 ? duration - 1 : max(seconds, 0)
         let target = max(0, min(seconds, upper))
         currentTime = target
@@ -873,11 +940,17 @@ final class PlayerController {
             seekWhileAwaiting = target
             return
         }
+        let tolerance = exactly ? CMTime.zero : CMTime(seconds: 2, preferredTimescale: 600)
+        let id = UUID()
+        activeSeek = id
         player.seek(
             to: CMTime(seconds: target, preferredTimescale: 600),
-            toleranceBefore: .zero, toleranceAfter: .zero
+            toleranceBefore: tolerance, toleranceAfter: tolerance
         ) { [weak self] _ in
-            onMain { self?.updateNowPlaying() }
+            onMain {
+                if self?.activeSeek == id { self?.activeSeek = nil }
+                self?.updateNowPlaying()
+            }
         }
         report(state: isPlaying ? "playing" : "paused")
     }
@@ -1487,6 +1560,7 @@ final class PlayerController {
         guard !isShutDown else { return }
         PlayerRegistry.shared.remove(self)
         toastTask?.cancel()
+        stallTask?.cancel()
         cancelUpNext()
         sleepTimer.cancel()
         finishSession()

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show kDoubleTapSlop, kDoubleTapTimeout;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart' show SubtitleTrack;
@@ -213,19 +214,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             onHover: (_) => _show(),
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () {
-                c.noteActivity();
-                if (showControls && c.isPlaying && !DevicePlatform.isDesktop) {
-                  setState(() => showControls = false);
-                } else if (DevicePlatform.isDesktop && showControls) {
-                  c.togglePlayPause();
-                  _show();
-                } else {
-                  _show();
-                }
-              },
-              onDoubleTapDown: DevicePlatform.isDesktop ? null : (d) => _doubleTapSeek(d.localPosition),
-              onDoubleTap: DevicePlatform.isDesktop ? c.windows.toggleFullScreen : () {},
+              onTapUp: _tapped,
               child: Stack(fit: StackFit.expand, children: [
                 Video(
                   controller: video,
@@ -266,6 +255,34 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         ),
       ),
     );
+  }
+
+  DateTime _lastTap = DateTime.fromMillisecondsSinceEpoch(0);
+  Offset _lastTapAt = Offset.zero;
+  bool _lastTapToggled = false;
+
+  /// Taps on the picture. A double tap is spotted here, not with onDoubleTap: that makes every button in
+  /// the player wait to see whether a second tap follows.
+  void _tapped(TapUpDetails d) {
+    c.noteActivity();
+    final now = DateTime.now();
+    final isDouble = now.difference(_lastTap) < kDoubleTapTimeout && (d.localPosition - _lastTapAt).distance < kDoubleTapSlop;
+    _lastTap = isDouble ? DateTime.fromMillisecondsSinceEpoch(0) : now;
+    _lastTapAt = d.localPosition;
+    if (isDouble) {
+      if (!DevicePlatform.isDesktop) return _doubleTapSeek(d.localPosition);
+      // The first click paused or played: put that back.
+      if (_lastTapToggled) c.togglePlayPause();
+      c.windows.toggleFullScreen();
+      return;
+    }
+    _lastTapToggled = DevicePlatform.isDesktop && showControls;
+    if (showControls && c.isPlaying && !DevicePlatform.isDesktop) {
+      setState(() => showControls = false);
+      return;
+    }
+    if (_lastTapToggled) c.togglePlayPause();
+    _show();
   }
 
   void _doubleTapSeek(Offset at) {

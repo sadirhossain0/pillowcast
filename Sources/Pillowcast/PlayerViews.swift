@@ -32,10 +32,11 @@ struct PlayerWindowView: View {
             }
 
             // Clicks on the picture: one toggles play, two toggles full screen. Dragging moves the window.
+            // A click acts at once instead of waiting to see if another follows; the second one undoes it.
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { controller.toggleFullScreen() }
-                .onTapGesture { controller.togglePlayPause(); poke() }
+                .simultaneousGesture(TapGesture().onEnded { controller.togglePlayPause(); poke() })
                 .gesture(WindowDragGesture())
 
             if controller.isBuffering, controller.errorMessage == nil, !controller.isPiPActive {
@@ -482,7 +483,7 @@ struct Scrubber: View {
                     }
                     .onEnded { value in
                         let target = Double(min(max(value.location.x / width, 0), 1)) * controller.duration
-                        controller.seek(to: target)
+                        controller.seek(to: target, exactly: false)
                         controller.isScrubbing = false
                         dragValue = nil
                     }

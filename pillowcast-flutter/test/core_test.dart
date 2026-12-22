@@ -123,6 +123,23 @@ void main() {
     });
   });
 
+  test('a stream counts as stalled only after 20 seconds in a row', () {
+    final watch = StallWatch();
+    final start = DateTime(2026);
+    bool at(int seconds, {bool stalled = true}) => watch.update(stalled: stalled, now: start.add(Duration(seconds: seconds)));
+    expect(at(0), isFalse);
+    expect(at(19), isFalse);
+    expect(at(19, stalled: false), isFalse);
+    expect(at(20), isFalse);
+    expect(at(39), isFalse);
+    expect(at(40), isTrue);
+    // Then it starts counting again.
+    expect(at(41), isFalse);
+    watch.reset();
+    expect(at(62), isFalse);
+    expect(at(82), isTrue);
+  });
+
   group('Shortcut links', () {
     ShortcutLink? parse(String s) => ShortcutLink.parse(Uri.parse(s));
 
