@@ -320,6 +320,7 @@ struct BrowserView: View {
         }
         .searchable(text: $searchText, placement: .toolbar, prompt: "Movies, shows, episodes")
         .searchFocused($searchFocused)
+        .modifier(ManageDialogs(app: app))
         .onGeometryChange(for: Bool.self) { $0.size.width < Self.sidebarWidth } action: { narrow in
             // Only when crossing the line, so showing the sidebar by hand in a narrow window sticks.
             guard narrow != isNarrow else { return }
@@ -432,6 +433,7 @@ struct BrowserView: View {
             ForEach(server.libraries) { library in
                 Label(library.title, systemImage: library.type == "movie" ? "film" : "tv")
                     .tag(SidebarItem.library(library))
+                    .contextMenu { ManageLibraryButtons(library: library) }
             }
             Label("Playlists", systemImage: "list.and.film")
                 .tag(SidebarItem.playlists(server.id))
@@ -673,6 +675,8 @@ struct SettingsView: View {
                 .tabItem { Label("Bedtime", systemImage: "moon.zzz") }
             AccountSettings()
                 .tabItem { Label("Account", systemImage: "person.crop.circle") }
+            ServerSettings()
+                .tabItem { Label("Server", systemImage: "server.rack") }
             UpdateSettings()
                 .tabItem { Label("Updates", systemImage: "arrow.down.circle") }
         }

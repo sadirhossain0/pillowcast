@@ -11,6 +11,8 @@ import '../core/sleep_timer.dart';
 import '../core/updater.dart';
 import '../player/window_modes.dart';
 import '../state/app_model.dart';
+import 'manage.dart';
+import 'nav.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -85,6 +87,16 @@ class SettingsScreen extends StatelessWidget {
                   maxLines: 2, style: const TextStyle(color: AppTheme.subtle)),
               trailing: s.isOnline || s.isConnecting ? null : TextButton(onPressed: () => app.reconnect(s.id), child: const Text('Retry')),
             ),
+          for (final s in app.connectedServers)
+            if (s.owned)
+              ListTile(
+                leading: const Icon(Icons.dns_outlined),
+                title: Text(app.hasSeveralServers ? 'Server Settings: ${s.name}' : 'Server Settings'),
+                subtitle: const Text('Everything the Plex server can be set to do, and what\'s playing on it',
+                    style: TextStyle(color: AppTheme.subtle)),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(fadeRoute(ServerSettingsScreen(server: s))),
+              ),
           ListTile(
             leading: const Icon(Icons.logout),
             title: const Text('Sign Out'),

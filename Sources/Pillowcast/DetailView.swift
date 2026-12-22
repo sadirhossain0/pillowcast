@@ -21,6 +21,7 @@ struct ItemDetailView: View {
     let item: PlexItem
     @Environment(AppModel.self) private var app
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismiss) private var dismiss
     @ViewState private var full: PlexItem?
     @ViewState private var nextEpisode: PlexItem?
     @ViewState private var extras: [PlexItem] = []
@@ -77,6 +78,9 @@ struct ItemDetailView: View {
         }
         .background(Theme.background)
         .navigationTitle(shown.cardTitle)
+        .onChange(of: app.deletedIDs) { _, deleted in
+            if deleted.contains(item.id) { dismiss() }
+        }
         .task(id: "\(item.id)|\(app.refreshID)") { await load() }
     }
 
@@ -294,6 +298,19 @@ struct ItemDetailView: View {
             }
             .buttonStyle(PillButtonStyle())
             .help(shown.isWatched ? "Mark as unwatched" : "Mark as watched")
+
+            if app.canManage(shown) {
+                Menu {
+                    ManageItemButtons(item: shown)
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .menuStyle(.button)
+                .menuIndicator(.hidden)
+                .buttonStyle(PillButtonStyle())
+                .fixedSize()
+                .help("Edit, refresh or delete")
+            }
 
             if shown.type == "episode", let remaining = shown.remainingText {
                 Text(remaining)

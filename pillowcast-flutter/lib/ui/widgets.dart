@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../core/platform.dart';
 import '../core/plex_models.dart';
 import '../state/app_model.dart';
+import 'manage.dart';
 import 'theme.dart';
 
 /// Artwork from a Plex server, faded in once loaded.
@@ -84,6 +85,7 @@ class _FocusCardState extends State<FocusCard> {
       child: GestureDetector(
         onTap: widget.onTap,
         onLongPress: widget.onLongPress,
+        onSecondaryTap: widget.onLongPress,
         onTapDown: (_) => setState(() => _pressed = true),
         onTapUp: (_) => setState(() => _pressed = false),
         onTapCancel: () => setState(() => _pressed = false),
@@ -150,6 +152,7 @@ class PosterCard extends StatelessWidget {
         FocusCard(
           autofocus: autofocus,
           onTap: onTap,
+          onLongPress: canManage(context.read<AppModel>(), item) ? () => showManageItem(context, item) : null,
           child: AspectRatio(
             aspectRatio: 2 / 3,
             child: Stack(fit: StackFit.expand, children: [

@@ -5,6 +5,7 @@ import '../core/bedtime.dart';
 import '../core/links.dart';
 import '../core/plex_models.dart';
 import '../state/app_model.dart';
+import 'manage.dart';
 import 'nav.dart';
 import 'person.dart';
 import 'theme.dart';
@@ -151,6 +152,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ),
                 if (total > 0) Text('$total titles', style: const TextStyle(color: AppTheme.faint)),
               ],
+              ManageLibraryButton(library: widget.library),
             ],
           ),
         ),
