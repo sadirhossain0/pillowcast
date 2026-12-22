@@ -554,6 +554,7 @@ private struct AccountFooter: View {
             }
             Divider()
             SettingsLink { Text("Settings…") }
+            Button("Check for Updates…") { Updater.shared.checkFromMenu() }
             Button("Sign Out") { app.signOut() }
         } label: {
             HStack(spacing: 10) {
