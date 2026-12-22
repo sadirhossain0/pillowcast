@@ -336,8 +336,14 @@ class SleepMix extends ChangeNotifier {
       shows = (jsonDecode(raw) as List).whereType<Map>().map((e) => MixShow.fromJson(e.cast())).toList();
     } catch (_) {}
   }
+
+  void _loadBlocked() {
+    try {
+      blocked = {...(jsonDecode(Prefs.instance.getStringOrNull(_blockedKey) ?? '[]') as List).whereType<String>()};
+    } catch (_) {}
+  }
   static SleepMix? _shared;
-  static SleepMix get shared => _shared ??= SleepMix._();
+  static SleepMix get shared => _shared ??= (SleepMix._().._loadBlocked());
   static void reset() => _shared = null;
 
   static const _key = 'sleepMixShows';
@@ -365,6 +371,38 @@ class SleepMix extends ChangeNotifier {
   void remove(MixShow show) {
     shows.removeWhere((s) => s.id == show.id);
     _save();
+  }
+
+  /// Only episodes already seen: no spoilers, nothing new to stay awake for.
+  bool get watchedOnly => Prefs.instance.getBool(Prefs.mixWatchedOnly);
+  set watchedOnly(bool v) {
+    Prefs.instance.setBool(Prefs.mixWatchedOnly, v);
+    notifyListeners();
+  }
+
+  /// Episodes (by id) the mix never plays.
+  Set<String> blocked = {};
+  static const _blockedKey = 'sleepMixBlocked';
+
+  void block(PlexItem episode) => _setBlocked({...blocked, episode.id});
+  void clearBlocked() => _setBlocked({});
+  void _setBlocked(Set<String> ids) {
+    blocked = ids;
+    Prefs.instance.setString(_blockedKey, jsonEncode(blocked.toList()));
+    notifyListeners();
+  }
+
+  /// The episodes of one show the mix may pick from: never a blocked one or the one playing, only watched
+  /// ones when [watchedOnly] (unless none are), and not a recent pick while others remain.
+  static List<PlexItem> pool(List<PlexItem> episodes,
+      {String? current, Iterable<String> recent = const [], Set<String> blocked = const {}, bool watchedOnly = false}) {
+    var candidates = episodes.where((e) => e.id != current && !blocked.contains(e.id)).toList();
+    if (watchedOnly) {
+      final watched = candidates.where((e) => e.isWatched).toList();
+      if (watched.isNotEmpty) candidates = watched;
+    }
+    final fresh = candidates.where((e) => !recent.contains(e.id)).toList();
+    return fresh.isEmpty ? candidates : fresh;
   }
 
   void _save() {

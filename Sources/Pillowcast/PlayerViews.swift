@@ -1121,7 +1121,8 @@ extension FocusedValues {
 
 struct PlaybackCommands: Commands {
     @FocusedValue(\.player) private var player
-    @AppStorage(Prefs.autoSkipIntro) private var autoSkipIntro = false
+    @AppStorage(Prefs.autoSkipIntro) private var autoSkipIntro = true
+    @AppStorage(Prefs.autoSkipCredits) private var autoSkipCredits = true
 
     var body: some Commands {
         CommandMenu("Playback") {
@@ -1200,6 +1201,8 @@ struct PlaybackCommands: Commands {
             ))
             .keyboardShortcut("p", modifiers: [.command, .control])
             .disabled(player == nil || player?.isSleepMix == true)
+            Button("Never Play This Episode in the Sleep Mix") { player?.neverPlayInMix() }
+                .disabled(player?.isSleepMix != true || player?.item?.type != "episode")
 
             Divider()
 
@@ -1212,6 +1215,7 @@ struct PlaybackCommands: Commands {
                     set: { player.autoplayNext = $0 }
                 ))
                 Toggle("Skip Intros Automatically", isOn: $autoSkipIntro)
+                Toggle("Skip Credits Automatically", isOn: $autoSkipCredits)
             } else {
                 Menu("Sleep Timer") {}.disabled(true)
                 Toggle("Autoplay Next Episode", isOn: .constant(false)).disabled(true)

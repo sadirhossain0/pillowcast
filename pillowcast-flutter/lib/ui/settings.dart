@@ -110,6 +110,8 @@ class SettingsScreen extends StatelessWidget {
           toggle('Play the next episode automatically', Prefs.autoplay),
           toggle('Skip intros automatically', Prefs.autoSkipIntro,
               subtitle: 'When your server has detected them (a Plex Pass feature).'),
+          toggle('Skip credits automatically', Prefs.autoSkipCredits,
+              subtitle: 'Credits music is often loud. Goes on to the next episode only when autoplay or a sleep timer would.'),
           if (DevicePlatform.isAndroid && !DevicePlatform.isTV)
             toggle('Picture in picture when leaving the app', Prefs.autoPiP, subtitle: 'Keeps the video playing in a small window.'),
           toggle('Use the graphics card for video', Prefs.hardwareVideo,

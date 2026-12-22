@@ -38,6 +38,18 @@ class PlayerRegistry {
   }
 }
 
+enum AutoSkip { none, skip, toMarkerEnd }
+
+/// What to do on reaching an intro or credits by itself. Skipping credits can start the next episode,
+/// but only when it would have started anyway (autoplay, the Sleep Mix, or "after N episodes");
+/// otherwise it skips to the end of the credits and stops there.
+AutoSkip autoSkipAction(PlexMarker marker,
+    {required bool skipIntros, required bool skipCredits, required bool skipGoesToNext, required bool nextWouldPlay}) {
+  if (marker.isIntro) return skipIntros ? AutoSkip.skip : AutoSkip.none;
+  if (!marker.isCredits || !skipCredits) return AutoSkip.none;
+  return skipGoesToNext && !nextWouldPlay ? AutoSkip.toMarkerEnd : AutoSkip.skip;
+}
+
 /// Plays one video at a time from Plex, with the sleep timer and everything around falling asleep.
 class PlayerController extends ChangeNotifier {
   PlayerController(this.app, {Player? player}) : player = player ??
@@ -450,7 +462,20 @@ class PlayerController extends ChangeNotifier {
       activeMarker = marker;
       _notify();
     }
-    if (marker != null && marker.isIntro && isPlaying && Prefs.instance.getBool(Prefs.autoSkipIntro) && _autoSkipped.add(marker.id)) {
+    if (marker == null || !isPlaying || _autoSkipped.contains(marker.id)) return;
+    final action = autoSkipAction(
+      marker,
+      skipIntros: Prefs.instance.getBool(Prefs.autoSkipIntro),
+      skipCredits: Prefs.instance.getBool(Prefs.autoSkipCredits),
+      skipGoesToNext: markerSkipsToNextEpisode,
+      nextWouldPlay: autoplayNext || isSleepMix || sleepTimer.mode == SleepMode.endOfItem,
+    );
+    if (action == AutoSkip.none) return;
+    _autoSkipped.add(marker.id);
+    if (action == AutoSkip.toMarkerEnd) {
+      activeMarker = null;
+      seek(marker.end);
+    } else {
       skipMarker();
     }
   }
@@ -931,8 +956,8 @@ class PlayerController extends ChangeNotifier {
         }
       }
       if (episodes.isEmpty) continue;
-      final fresh = episodes.where((e) => e.id != current && !_mixRecent.contains(e.id)).toList();
-      final pool = fresh.isEmpty ? episodes.where((e) => e.id != current).toList() : fresh;
+      final mix = SleepMix.shared;
+      final pool = SleepMix.pool(episodes, current: current, recent: _mixRecent, blocked: mix.blocked, watchedOnly: mix.watchedOnly);
       if (pool.isEmpty) continue;
       final pick = pool[rng.nextInt(pool.length)];
       _mixRecent.add(pick.id);
@@ -940,6 +965,16 @@ class PlayerController extends ChangeNotifier {
       return pick;
     }
     return null;
+  }
+
+  /// Keeps this episode out of the Sleep Mix for good, and moves on to another.
+  Future<void> neverPlayInMix() async {
+    final current = item;
+    if (!isSleepMix || current == null) return;
+    SleepMix.shared.block(current);
+    flash('The Sleep Mix won\'t play this episode again.');
+    nextItem ??= await _nextMixEpisode(current.id);
+    await playNext();
   }
 
   // MARK: Private viewing & messages

@@ -685,7 +685,8 @@ private struct PlaybackSettings: View {
     @AppStorage(Prefs.directPlay) private var directPlay = true
     @AppStorage(Prefs.autoplay) private var autoplay = true
     @AppStorage(Prefs.hideDuringPiP) private var hideDuringPiP = true
-    @AppStorage(Prefs.autoSkipIntro) private var autoSkipIntro = false
+    @AppStorage(Prefs.autoSkipIntro) private var autoSkipIntro = true
+    @AppStorage(Prefs.autoSkipCredits) private var autoSkipCredits = true
     @AppStorage(Prefs.keepOnTop) private var keepOnTop = false
     @AppStorage(Prefs.miniOpacity) private var miniOpacity = 1.0
     @AppStorage(Prefs.subtitleSize) private var subtitleSize = SubtitleSize.medium.rawValue
@@ -700,6 +701,7 @@ private struct PlaybackSettings: View {
                 Toggle("Play files directly when the Mac supports them", isOn: $directPlay)
                 Toggle("Play the next episode automatically", isOn: $autoplay)
                 Toggle("Skip intros automatically", isOn: $autoSkipIntro)
+                Toggle("Skip credits automatically", isOn: $autoSkipCredits)
                 Picker("Subtitle size", selection: $subtitleSize) {
                     ForEach(SubtitleSize.allCases) { Text($0.title).tag($0.rawValue) }
                 }
@@ -1044,7 +1046,7 @@ private struct UpdateSettings: View {
 
 /// Settings → Bedtime: what Pillowcast has learned about how long you take to fall asleep.
 private struct SleepStatsRow: View {
-    private var stats = SleepStats.shared
+    private let stats = SleepStats.shared
 
     var body: some View {
         let n = stats.nights.count
