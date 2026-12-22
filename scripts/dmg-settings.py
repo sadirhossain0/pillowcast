@@ -28,4 +28,5 @@ icon_locations = {
     os.path.basename(app): (170, 190),
     "Applications": (470, 190),
 }
-hide_extensions = [os.path.basename(app)]
+# No hide_extensions: it marks the app with Finder info, which travels with it when it's copied
+# out and makes `codesign --verify --strict` reject the installed app. Finder hides ".app" anyway.

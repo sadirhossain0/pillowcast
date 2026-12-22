@@ -107,6 +107,8 @@ jobs:
             ls -la "$MNT"
             test -d "$MNT/Pillowcast.app" && test -L "$MNT/Applications" && test -f "$MNT/.DS_Store"
             ls "$MNT"/.background.* >/dev/null
+            # What gets dragged out must still pass a strict signature check (no Finder info on it).
+            codesign --verify --strict "$MNT/Pillowcast.app"
             hdiutil detach -quiet "$MNT"
           done
       - uses: actions/upload-artifact@v4
