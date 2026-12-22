@@ -28,7 +28,7 @@ if [[ -n "$PY" && ! -x "$VENV/bin/dmgbuild" ]]; then
 fi
 
 if [[ -x "$VENV/bin/dmgbuild" ]]; then
-    "$VENV/bin/dmgbuild" -s "$HERE/dmg-settings.py" -D app="$STAGE/Pillowcast.app" "Pillowcast" "$DMG" >/dev/null
+    "$VENV/bin/dmgbuild" -s "$HERE/dmg-settings.py" -D app="$STAGE/Pillowcast.app" -D root="$HERE/.." "Pillowcast" "$DMG" >/dev/null
 elif [[ -n "${CI:-}" ]]; then
     echo "dmgbuild is not available, so the installer window can't be laid out" >&2
     exit 1
