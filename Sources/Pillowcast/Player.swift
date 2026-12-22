@@ -463,6 +463,7 @@ final class PlayerController {
         setUpIfNeeded()
         PlayerRegistry.shared.add(self)
         isPrivate = request.isPrivate
+        bedtimeStart = Date()
         startRequestedSleepTimer(request)
         if request.startDimmed {
             isScreenDimmed = true
@@ -834,7 +835,11 @@ final class PlayerController {
         flash(isScreenDimmed ? "Screen dimmed. Press D to bring the picture back." : "Picture back on")
     }
 
+    /// When this night's watching began, or the sleep timer was last set: for `SleepStats`.
+    @ObservationIgnored private var bedtimeStart = Date()
+
     private func sleepTimerStarted() {
+        bedtimeStart = Date()
         guard UserDefaults.standard.bool(forKey: Prefs.hideSubtitlesWhenSleeping), selectedSubtitleID != nil else { return }
         selectSubtitle(nil)
         flash("Subtitles off while you fall asleep")
@@ -1095,6 +1100,9 @@ final class PlayerController {
         pausedBySleepTimer = true
         timerFade = 1
         report(state: "paused")
+        if idleSeconds >= 120 {
+            SleepStats.shared.note(start: bedtimeStart, lastActive: Date().addingTimeInterval(-idleSeconds))
+        }
         noteDozedOff()
         if UserDefaults.standard.bool(forKey: Prefs.bedtimeLook) { setBedtimeLevel(1) }
         let action = sleepTimer.endAction
