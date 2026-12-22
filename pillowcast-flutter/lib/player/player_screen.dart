@@ -14,6 +14,7 @@ import '../core/sleep_timer.dart';
 import '../state/app_model.dart';
 import '../ui/theme.dart';
 import 'activity.dart';
+import 'background_playback.dart';
 import 'player_controller.dart';
 
 /// Full-window video with Pillowcast's own controls.
@@ -54,13 +55,17 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     WidgetsBinding.instance.addObserver(this);
     c.windows.enterPlayer();
     c.load(widget.request);
+    if (BackgroundPlayback.available) background = BackgroundPlayback(c);
     _scheduleHide();
   }
+
+  BackgroundPlayback? background;
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _hideTimer?.cancel();
+    background?.dispose();
     c.removeListener(_changed);
     c.windows.removeListener(_changed);
     c.shutdown().whenComplete(c.dispose);
@@ -69,10 +74,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    // A phone put away without picture in picture: stop playing.
-    if (state == AppLifecycleState.paused && DevicePlatform.isAndroid && !c.windows.isPiP) c.pause();
-  }
+  void didChangeAppLifecycleState(AppLifecycleState state) => BackgroundPlayback.appStateChanged(c, background, state);
 
   bool _wasPlaying = false;
   void _changed() {

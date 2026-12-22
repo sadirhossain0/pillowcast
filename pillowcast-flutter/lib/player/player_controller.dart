@@ -540,6 +540,14 @@ class PlayerController extends ChangeNotifier {
 
   void pause() => player.pause();
 
+  /// False while the app is in the background with the screen off: decodes sound only, which saves battery.
+  bool videoOutput = true;
+  Future<void> setVideoOutput(bool on) async {
+    if (on == videoOutput) return;
+    videoOutput = on;
+    await player.setVideoTrack(on ? VideoTrack.auto() : VideoTrack.no());
+  }
+
   void togglePlayPause() => isPlaying ? pause() : play();
 
   /// One more stretch: adds to a running timer, or after the timer paused playback, plays on with a fresh one.

@@ -17,6 +17,9 @@ class DevicePlatform {
   static final pipMode = ValueNotifier<bool>(false);
   /// Android: the user pressed Home while a video played (picture in picture may follow).
   static VoidCallback? onUserLeaveHint;
+  /// Android: a button on the lock screen or the playback notification (play, pause, back, forward,
+  /// snooze, or `seek:` and milliseconds), or a shake of the phone (shake).
+  static void Function(String action)? onMediaAction;
 
   static bool get isAndroid => !kIsWeb && Platform.isAndroid;
   static bool get isWindows => !kIsWeb && Platform.isWindows;
@@ -32,6 +35,8 @@ class DevicePlatform {
             pipMode.value = call.arguments == true;
           case 'userLeaveHint':
             onUserLeaveHint?.call();
+          case 'mediaAction':
+            if (call.arguments is String) onMediaAction?.call(call.arguments as String);
         }
       });
       try {
@@ -72,6 +77,42 @@ class DevicePlatform {
     try {
       await _channel.invokeMethod('setAutoPip', {'enabled': enabled, 'width': width, 'height': height});
     } catch (_) {}
+  }
+
+  // MARK: Playing with the screen off (Android)
+
+  /// Starts or updates the playback service and its lock screen controls. False when Android refused.
+  static Future<bool> updatePlaybackService(Map<String, Object?> state) async {
+    if (!isAndroid) return false;
+    try {
+      return await _channel.invokeMethod<bool>('playbackUpdate', state) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> stopPlaybackService() async {
+    if (!isAndroid) return;
+    try {
+      await _channel.invokeMethod('playbackStop');
+    } catch (_) {}
+  }
+
+  /// Reports shakes as the media action `shake`, until turned off.
+  static Future<void> listenForShake(bool on) async {
+    if (!isAndroid) return;
+    try {
+      await _channel.invokeMethod('listenForShake', on);
+    } catch (_) {}
+  }
+
+  static Future<bool> get playbackServiceRunning async {
+    if (!isAndroid) return false;
+    try {
+      return await _channel.invokeMethod<bool>('playbackRunning') ?? false;
+    } catch (_) {
+      return false;
+    }
   }
 
   // MARK: Idle time

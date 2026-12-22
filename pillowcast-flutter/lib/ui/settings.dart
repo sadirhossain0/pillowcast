@@ -111,6 +111,10 @@ class SettingsScreen extends StatelessWidget {
           toggle('Skip intros automatically', Prefs.autoSkipIntro,
               subtitle: 'When your server has detected them (a Plex Pass feature).'),
           if (DevicePlatform.isAndroid && !DevicePlatform.isTV)
+            toggle('Keep playing with the screen off', Prefs.backgroundPlayback,
+                subtitle: 'The sound carries on when you lock the phone or switch apps, with controls on the lock screen. '
+                    'It stops when the sleep timer ends.'),
+          if (DevicePlatform.isAndroid && !DevicePlatform.isTV)
             toggle('Picture in picture when leaving the app', Prefs.autoPiP, subtitle: 'Keeps the video playing in a small window.'),
           toggle('Use the graphics card for video', Prefs.hardwareVideo,
               subtitle: 'Turn this off if videos stay black or never start. Applies to the next video.'),
@@ -142,6 +146,9 @@ class SettingsScreen extends StatelessWidget {
           ], (a) => prefs.setString(Prefs.sleepAction, a.name)),
           choice('Ask “Still watching?”', StillWatching.minutes, [for (final m in StillWatching.choices) (m, StillWatching.title(m))],
               (m) => prefs.setInt(Prefs.stillWatching, m)),
+          if (DevicePlatform.isAndroid && !DevicePlatform.isTV)
+            toggle('Shake for ${SleepTimer.snoozeMinutes} more minutes', Prefs.shakeToSnooze,
+                subtitle: 'While a sleep timer counts down, give the phone a good shake. It buzzes to confirm.'),
           toggle('Bedtime look', Prefs.bedtimeLook, subtitle: 'The picture slowly dims and warms as the sleep timer runs out.'),
           choice('Episodes that play while you sleep', SleptThroughMode.current,
               [for (final m in SleptThroughMode.values) (m, m.title)], (m) => prefs.setString(Prefs.sleptThrough, m.name)),

@@ -19,6 +19,8 @@ class Prefs extends ChangeNotifier {
   static const sleepAction = 'sleepEndAction';
   static const volume = 'playerVolume';
   static const autoSkipIntro = 'autoSkipIntro';
+  static const backgroundPlayback = 'backgroundPlayback';
+  static const shakeToSnooze = 'shakeToSnooze';
   static const stillWatching = 'stillWatchingMinutes';
   static const bedtimeLook = 'bedtimeLook';
   static const sleptThrough = 'sleptThroughEpisodes';
@@ -43,6 +45,8 @@ class Prefs extends ChangeNotifier {
     sleepAction: 'pause',
     volume: 100.0,
     autoSkipIntro: false,
+    backgroundPlayback: true,
+    shakeToSnooze: true,
     stillWatching: 60,
     bedtimeLook: true,
     sleptThrough: 'ask',

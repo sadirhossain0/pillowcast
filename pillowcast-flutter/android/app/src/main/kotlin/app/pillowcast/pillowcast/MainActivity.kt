@@ -20,12 +20,16 @@ import java.io.File
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
     private var autoPip = false
+    private val shake by lazy {
+        ShakeDetector(applicationContext) { channel?.invokeMethod("mediaAction", "shake") }
+    }
     private var aspect = Rational(16, 9)
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.pillowcast/platform")
         channel = ch
+        PlaybackService.onAction = { action -> channel?.invokeMethod("mediaAction", action) }
         ch.setMethodCallHandler { call, result ->
             when (call.method) {
                 "isTV" -> result.success(isTV())
@@ -41,6 +45,29 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "installApk" -> result.success(installApk(call.argument<String>("path")))
+                "playbackUpdate" -> result.success(
+                    PlaybackService.update(
+                        applicationContext,
+                        PlaybackService.State(
+                            title = call.argument<String>("title") ?: "Pillowcast",
+                            subtitle = call.argument<String>("subtitle") ?: "",
+                            playing = call.argument<Boolean>("playing") ?: false,
+                            busy = call.argument<Boolean>("busy") ?: false,
+                            positionMs = call.argument<Number>("positionMs")?.toLong() ?: 0,
+                            durationMs = call.argument<Number>("durationMs")?.toLong() ?: 0,
+                            timerActive = call.argument<Boolean>("timerActive") ?: false,
+                        )
+                    )
+                )
+                "playbackStop" -> {
+                    PlaybackService.stop(applicationContext)
+                    result.success(null)
+                }
+                "listenForShake" -> {
+                    shake.listen(call.arguments == true)
+                    result.success(null)
+                }
+                "playbackRunning" -> result.success(PlaybackService.isRunning)
                 else -> result.notImplemented()
             }
         }
@@ -112,6 +139,13 @@ class MainActivity : FlutterActivity() {
         if (!pipSupported()) return false
         val p = params() ?: return false
         return runCatching { enterPictureInPictureMode(p) }.getOrDefault(false)
+    }
+
+    override fun onDestroy() {
+        shake.listen(false)
+        PlaybackService.onAction = null
+        PlaybackService.stop(applicationContext)
+        super.onDestroy()
     }
 
     override fun onUserLeaveHint() {
