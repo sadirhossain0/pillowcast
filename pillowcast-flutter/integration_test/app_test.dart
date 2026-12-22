@@ -20,6 +20,7 @@ import 'package:pillowcast/core/prefs.dart';
 import 'package:pillowcast/core/sleep_timer.dart';
 import 'package:pillowcast/main.dart';
 import 'package:pillowcast/player/activity.dart';
+import 'package:pillowcast/player/background_playback.dart';
 import 'package:pillowcast/player/player_controller.dart';
 import 'package:pillowcast/player/window_modes.dart';
 import 'package:pillowcast/state/app_model.dart';
@@ -151,8 +152,46 @@ void main() {
     await shot(tester, '8-up-next');
     expect(fake.scrobbled, contains('212'));
     await tester.tap(find.text('Play Now'));
-    await pumpUntil(tester, () => c.item?.ratingKey == '213' && c.isPlaying && c.currentTime > 1 && c.duration > 30, 'episode 3',
-        timeout: 30);
+    await pumpUntil(tester, () => c.item?.ratingKey == '213', 'episode 3', timeout: 30);
+    // Seeking before the new video is open waits for it, and the old position isn't taken for the new one's.
+    c.seek(5);
+    await pumpUntil(tester, () {
+      expect(c.currentTime, lessThan(30), reason: 'episode 2\'s position');
+      return c.isPlaying && c.currentTime > 6;
+    }, 'episode 3 playing from 0:05', timeout: 30);
+    final reported = fake.timelines.where((t) => t['ratingKey'] == '213').map((t) => int.parse(t['time']!));
+    expect(reported.every((ms) => ms < 30000), isTrue, reason: 'Plex was told $reported');
+
+    // ---- Playing on with the screen off (Android phones)
+    if (BackgroundPlayback.enabled) {
+      var running = false;
+      await pumpUntil(tester, () {
+        DevicePlatform.playbackServiceRunning.then((r) => running = r);
+        return running;
+      }, 'the playback service');
+      final background = BackgroundPlayback.current!;
+      expect(background.keepsPlaying, isTrue);
+      BackgroundPlayback.appStateChanged(c, background, AppLifecycleState.hidden);
+      BackgroundPlayback.appStateChanged(c, background, AppLifecycleState.paused);
+      expect(c.videoOutput, isFalse);
+      final before = c.currentTime;
+      await pumpUntil(tester, () => c.isPlaying && c.currentTime > before + 2, 'sound playing on in the background');
+      // The lock screen's buttons.
+      DevicePlatform.onMediaAction!('pause');
+      await pumpUntil(tester, () => !c.isPlaying, 'pausing from the lock screen');
+      DevicePlatform.onMediaAction!('play');
+      await pumpUntil(tester, () => c.isPlaying, 'playing from the lock screen');
+      // A shake gives the sleep timer 15 more minutes, and counts as being awake.
+      c.sleepTimer.start(30);
+      final left = c.sleepTimer.remaining;
+      Activity.lastInput = DateTime.now().subtract(const Duration(minutes: 5));
+      DevicePlatform.onMediaAction!('shake');
+      expect(c.sleepTimer.remaining, closeTo(left + 15 * 60, 5));
+      expect(Activity.idleSeconds, lessThan(5));
+      BackgroundPlayback.appStateChanged(c, background, AppLifecycleState.resumed);
+      expect(c.videoOutput, isTrue);
+      await pumpUntil(tester, () => c.isPlaying && c.currentTime > 1, 'the picture back');
+    }
 
     // ---- "When this video ends", by link
     await runner.run(Uri.parse('pillowcast://sleep?end'));
@@ -167,6 +206,13 @@ void main() {
     // ---- Back to the app
     await navigatorKey.currentState!.maybePop();
     await pumpUntil(tester, () => PlayerRegistry.current == null, 'closing the player', timeout: 10);
+    if (BackgroundPlayback.available) {
+      var running = true;
+      await pumpUntil(tester, () {
+        DevicePlatform.playbackServiceRunning.then((r) => running = r);
+        return !running;
+      }, 'the playback service stopping');
+    }
     await settle(tester);
     expect(fake.scrobbled, contains('213'));
   });
