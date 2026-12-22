@@ -469,6 +469,7 @@ private struct AccountFooter: View {
     @ViewState private var pinProfile: PlexHomeUser?
     @ViewState private var switchError: String?
     @ViewState private var hovering = false
+    @ViewState private var hoveringSettings = false
 
     private var name: String { app.activeProfile?.title ?? app.user?.displayName ?? "Signed in" }
 
@@ -485,6 +486,40 @@ private struct AccountFooter: View {
     private var offline: [ServerState] { app.servers.filter { !$0.isOnline && !$0.isConnecting } }
 
     var body: some View {
+        HStack(spacing: 6) {
+            accountMenu
+            // Settings, without hunting for the app menu or knowing ⌘,.
+            SettingsLink {
+                Image(systemName: "gearshape")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 34, height: 46)
+                    .background(
+                        Color.white.opacity(hoveringSettings ? 0.09 : 0.04),
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    )
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { hoveringSettings = $0 }
+            .animation(.easeOut(duration: 0.15), value: hoveringSettings)
+            .help("Settings (⌘,)")
+        }
+        .padding(10)
+        .sheet(item: $pinProfile) { profile in
+            ProfilePINSheet(profile: profile)
+        }
+        .alert(
+            "Couldn't switch profile",
+            isPresented: Binding(get: { switchError != nil }, set: { if !$0 { switchError = nil } })
+        ) {
+            Button("OK") { switchError = nil }
+        } message: {
+            Text(switchError ?? "")
+        }
+    }
+
+    private var accountMenu: some View {
         Menu {
             if app.profiles.count > 1 {
                 Section("Switch Profile") {
@@ -518,6 +553,8 @@ private struct AccountFooter: View {
                 }
             }
             Divider()
+            SettingsLink { Text("Settings…") }
+            Button("Check for Updates…") { Updater.shared.checkFromMenu() }
             Button("Sign Out") { app.signOut() }
         } label: {
             HStack(spacing: 10) {
@@ -554,18 +591,6 @@ private struct AccountFooter: View {
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.15), value: hovering)
         .animation(.snappy, value: serverSummary)
-        .padding(10)
-        .sheet(item: $pinProfile) { profile in
-            ProfilePINSheet(profile: profile)
-        }
-        .alert(
-            "Couldn't switch profile",
-            isPresented: Binding(get: { switchError != nil }, set: { if !$0 { switchError = nil } })
-        ) {
-            Button("OK") { switchError = nil }
-        } message: {
-            Text(switchError ?? "")
-        }
     }
 }
 
