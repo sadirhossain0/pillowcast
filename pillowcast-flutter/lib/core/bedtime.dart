@@ -163,6 +163,75 @@ class DozeRecord {
       );
 }
 
+/// How long it takes you to fall asleep: from starting to watch (or setting a sleep timer) to the last
+/// time you touched the device, on nights the sleep timer ended with nobody around. Kept on this device only.
+class SleepStats extends ChangeNotifier {
+  SleepStats._() {
+    try {
+      final raw = jsonDecode(Prefs.instance.getStringOrNull(_key) ?? '[]') as List;
+      nights = [
+        for (final n in raw.whereType<Map>())
+          if (n['d'] is int && n['m'] is num) (date: DateTime.fromMillisecondsSinceEpoch(n['d'] as int), minutes: (n['m'] as num).toDouble())
+      ];
+    } catch (_) {}
+  }
+  static SleepStats? _shared;
+  static SleepStats get shared => _shared ??= SleepStats._();
+  static void reset() => _shared = null;
+
+  static const _key = 'sleepStats';
+  static const keep = 60;
+  /// Nights needed before saying anything.
+  static const enough = 5;
+
+  /// Newest first.
+  List<({DateTime date, double minutes})> nights = [];
+
+  /// One a night: falling asleep again within 10 hours replaces the earlier one.
+  void note({required DateTime start, required DateTime lastActive}) {
+    final minutes = lastActive.difference(start).inSeconds / 60;
+    if (minutes < 1 || minutes > 6 * 60) return;
+    if (nights.isNotEmpty && lastActive.difference(nights.first.date).inHours < 10) nights.removeAt(0);
+    nights.insert(0, (date: lastActive, minutes: minutes));
+    if (nights.length > keep) nights = nights.sublist(0, keep);
+    Prefs.instance.setString(_key, jsonEncode([for (final n in nights) {'d': n.date.millisecondsSinceEpoch, 'm': n.minutes}]));
+    notifyListeners();
+  }
+
+  void clear() {
+    nights = [];
+    Prefs.instance.setString(_key, '[]');
+    notifyListeners();
+  }
+
+  /// The middle of your last 30 nights, in whole minutes; null until there are [enough].
+  int? get typicalMinutes => typical([for (final n in nights.take(30)) n.minutes]);
+  int? get suggestedTimer => suggest([for (final n in nights.take(30)) n.minutes]);
+
+  static int? typical(List<double> minutes) {
+    if (minutes.length < enough) return null;
+    final sorted = [...minutes]..sort();
+    final mid = sorted.length ~/ 2;
+    final median = sorted.length.isOdd ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    return median.round();
+  }
+
+  /// The shortest timer choice that runs at least 10 minutes past when you'd fallen asleep on four nights in five.
+  static int? suggest(List<double> minutes, {List<int> choices = const [15, 30, 45, 60, 90, 120]}) {
+    if (minutes.length < enough) return null;
+    final sorted = [...minutes]..sort();
+    final p80 = sorted[((sorted.length - 1) * 0.8).round()];
+    return choices.firstWhere((c) => c >= p80 + 10, orElse: () => choices.last);
+  }
+
+  /// "You usually drift off about 24 minutes in."
+  String? get sentence {
+    final m = typicalMinutes;
+    if (m == null) return null;
+    return m < 1 ? null : 'You usually drift off about ${m < 60 ? '$m minutes' : minutesText(m)} in.';
+  }
+}
+
 /// Remembers the nights you dozed off, so Pillowcast can offer to pick up from there.
 class SleepJournal extends ChangeNotifier {
   SleepJournal._() {
