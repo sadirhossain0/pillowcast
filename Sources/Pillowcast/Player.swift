@@ -360,6 +360,10 @@ final class PlayerController {
     @ObservationIgnored private var endObserver: NSObjectProtocol?
     @ObservationIgnored private var windowObservers: [NSObjectProtocol] = []
     @ObservationIgnored private var pendingSeek: Double?
+    /// The new video waits for the server while AVPlayer still has the previous one, whose position and
+    /// end mustn't be taken for the new one's. A seek made meanwhile is where the new one starts.
+    @ObservationIgnored private var isAwaitingServer = false
+    @ObservationIgnored private var seekWhileAwaiting: Double?
     @ObservationIgnored private var lastReport = Date.distantPast
     @ObservationIgnored private var upNextTask: Task<Void, Never>?
     @ObservationIgnored private var remoteTargets: [(MPRemoteCommand, Any)] = []
@@ -567,13 +571,16 @@ final class PlayerController {
             let session = sessionID
             let ratingKey = item.ratingKey
             isBuffering = true
+            isAwaitingServer = true
+            seekWhileAwaiting = nil
             Task { [weak self] in
                 let refusal = await server.transcodeRefusal(ratingKey: ratingKey, session: session, quality: quality)
                 guard let self, !self.isShutDown, self.sessionID == session else { return }
                 if let refusal {
                     self.fail(refusal)
                 } else {
-                    self.startPlayback(url: url, headers: server.streamHeaders(session: session), resumeAt: position)
+                    let start = self.seekWhileAwaiting ?? position
+                    self.startPlayback(url: url, headers: server.streamHeaders(session: session), resumeAt: start)
                 }
             }
             return
@@ -607,6 +614,8 @@ final class PlayerController {
         playerItem.audioTimePitchAlgorithm = .timeDomain
         observe(playerItem)
         isBuffering = true
+        isAwaitingServer = false
+        seekWhileAwaiting = nil
         pendingSeek = resumeAt > 3 ? resumeAt : nil
         player.replaceCurrentItem(with: playerItem)
         // When resuming, wait for the seek so the start of the video doesn't flash by first.
@@ -630,7 +639,10 @@ final class PlayerController {
         endObserver = NotificationCenter.default.addObserver(
             forName: AVPlayerItem.didPlayToEndTimeNotification, object: playerItem, queue: .main
         ) { [weak self] _ in
-            onMain { self?.itemEnded() }
+            onMain {
+                guard let self, !self.isAwaitingServer else { return }
+                self.itemEnded()
+            }
         }
     }
 
@@ -708,7 +720,7 @@ final class PlayerController {
     }
 
     private func tick(_ seconds: Double) {
-        guard seconds.isFinite, pendingSeek == nil, !isScrubbing else { return }
+        guard seconds.isFinite, pendingSeek == nil, !isAwaitingServer, !isScrubbing else { return }
         currentTime = seconds
         updateMarker(at: seconds)
         if isPlaying, Date().timeIntervalSince(lastReport) > 10 { report(state: "playing") }
@@ -857,6 +869,10 @@ final class PlayerController {
         let upper = duration > 1 ? duration - 1 : max(seconds, 0)
         let target = max(0, min(seconds, upper))
         currentTime = target
+        if isAwaitingServer {
+            seekWhileAwaiting = target
+            return
+        }
         player.seek(
             to: CMTime(seconds: target, preferredTimescale: 600),
             toleranceBefore: .zero, toleranceAfter: .zero
