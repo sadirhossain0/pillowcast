@@ -413,6 +413,10 @@ struct ItemContextMenu: View {
                 Task { await app.setWatched(item, !item.isWatched) }
             }
         }
+        if app.canManage(item) {
+            Divider()
+            ManageItemButtons(item: item)
+        }
     }
 }
 

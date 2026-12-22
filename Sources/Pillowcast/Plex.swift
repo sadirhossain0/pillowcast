@@ -375,6 +375,8 @@ struct PlexStream: Decodable, Identifiable, Hashable, Sendable {
 struct PlexPart: Decodable, Hashable, Sendable {
     let id: Int
     let key: String?
+    /// Where the file is on the server. Only the server's owner is told.
+    let file: String?
     let container: String?
     let duration: Int?
     /// "sd" when the server has made timeline preview thumbnails for this file.
@@ -384,7 +386,7 @@ struct PlexPart: Decodable, Hashable, Sendable {
     var hasPreviewThumbnails: Bool { indexes?.contains("sd") == true }
 
     enum CodingKeys: String, CodingKey {
-        case id, key, container, duration, indexes
+        case id, key, file, container, duration, indexes
         case streams = "Stream"
     }
 
@@ -392,6 +394,7 @@ struct PlexPart: Decodable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = c.int(.id) ?? 0
         key = c.string(.key)
+        file = c.string(.file)
         container = c.string(.container)
         duration = c.int(.duration)
         indexes = c.string(.indexes)
@@ -524,6 +527,7 @@ struct PlexItem: Decodable, Identifiable, Hashable, Sendable {
     let studio: String?
     let addedAt: Int?
     let lastViewedAt: Int?
+    let librarySectionID: Int?
     /// The server this item lives on (its machine identifier), filled in after loading.
     var serverID = ""
 
@@ -536,7 +540,7 @@ struct PlexItem: Decodable, Identifiable, Hashable, Sendable {
         case grandparentArt, parentTitle, grandparentTitle, parentRatingKey, grandparentRatingKey
         case index, parentIndex, duration, viewOffset, viewCount, leafCount, viewedLeafCount
         case childCount, contentRating, audienceRating, rating, originallyAvailableAt
-        case subtype, extraType, composite, tagline, studio, addedAt, lastViewedAt
+        case subtype, extraType, composite, tagline, studio, addedAt, lastViewedAt, librarySectionID
         case genre = "Genre", director = "Director", writer = "Writer", role = "Role", media = "Media", marker = "Marker"
     }
 
@@ -580,6 +584,7 @@ struct PlexItem: Decodable, Identifiable, Hashable, Sendable {
         studio = c.string(.studio)
         addedAt = c.int(.addedAt)
         lastViewedAt = c.int(.lastViewedAt)
+        librarySectionID = c.int(.librarySectionID)
         media = c.list(.media)
         markers = (c.list(.marker) as [PlexMarker])
             .filter { ($0.isIntro || $0.isCredits) && $0.end > $0.start }
@@ -950,6 +955,8 @@ struct PlexServer: Hashable, Sendable {
     let baseURL: URL
     let token: String
     let isLocal: Bool
+    /// The signed-in account owns it, so it can change its settings and libraries.
+    var isOwned = false
 
     func url(_ path: String, _ query: [(String, String)] = [], includeToken: Bool = false) -> URL {
         var items = query
@@ -967,7 +974,7 @@ struct PlexServer: Hashable, Sendable {
         return container
     }
 
-    private func send(_ path: String, _ query: [(String, String)] = [], method: String = "GET") async throws {
+    func send(_ path: String, _ query: [(String, String)] = [], method: String = "GET") async throws {
         try await HTTP.data(url(path, query), method: method, token: token)
     }
 
@@ -1215,7 +1222,7 @@ enum PlexConnector {
             guard let url = URL(string: connection.uri) else { throw PlexError.message("Bad server address.") }
             return PlexServer(
                 name: resource.name, machineID: resource.clientIdentifier,
-                baseURL: url, token: token, isLocal: connection.local && !connection.relay
+                baseURL: url, token: token, isLocal: connection.local && !connection.relay, isOwned: resource.owned
             )
         }
 

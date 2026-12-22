@@ -25,6 +25,7 @@ import 'package:pillowcast/player/player_controller.dart';
 import 'package:pillowcast/player/window_modes.dart';
 import 'package:pillowcast/state/app_model.dart';
 import 'package:pillowcast/state/link_runner.dart';
+import 'package:pillowcast/ui/manage.dart';
 import 'package:pillowcast/ui/nav.dart';
 import 'package:pillowcast/ui/widgets.dart';
 
@@ -91,6 +92,41 @@ void main() {
     final play = find.textContaining(RegExp(r'^(Resume|Play Next Episode)$'));
     await settle(tester);
     await shot(tester, '3-detail');
+
+    // ---- Managing it, as the server's owner
+    final manage = find.text('Manage');
+    await tester.ensureVisible(manage);
+    await settle(tester);
+    await tester.tap(manage);
+    await pumpUntil(tester, () => find.text('Delete…').evaluate().isNotEmpty, 'the Manage menu');
+    await tester.tap(find.text('Delete…'));
+    await pumpUntil(tester, () => find.textContaining('all 3 episode files').evaluate().isNotEmpty, 'the delete warning');
+    await settle(tester);
+    await shot(tester, '3b-delete');
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    expect(fake.deleted, isEmpty);
+
+    await tester.tap(manage);
+    await pumpUntil(tester, () => find.text('Edit Title and Summary').evaluate().isNotEmpty, 'the Manage menu again');
+    await tester.tap(find.text('Edit Title and Summary'));
+    await pumpUntil(tester, () => find.text('Save').evaluate().isNotEmpty, 'the edit dialog');
+    await settle(tester);
+    await shot(tester, '3c-edit');
+    await tester.tap(find.text('Save'));
+    await pumpUntil(tester, () => fake.edits.containsKey('200'), 'saving the edit');
+    await pumpUntil(tester, () => find.text('Save').evaluate().isEmpty, 'closing the edit dialog');
+
+    navigatorKey.currentState!.push(fadeRoute<void>(ServerSettingsScreen(server: app.server!)));
+    await pumpUntil(tester, () => find.text('Allow media deletion').evaluate().isNotEmpty, 'the server settings');
+    await settle(tester);
+    await shot(tester, '3d-server-settings');
+    await tester.tap(find.text('Allow media deletion'));
+    await pumpUntil(tester, () => fake.prefs['allowMediaDeletion'] == 'false', 'changing a server setting');
+    navigatorKey.currentState!.pop();
+    await settle(tester);
+    await tester.ensureVisible(play.first);
+    await settle(tester);
 
     // ---- Play: episode 2 resumes at 0:12
     await tester.tap(play.first);

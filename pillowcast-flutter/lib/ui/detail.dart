@@ -8,6 +8,7 @@ import '../core/links.dart';
 import '../core/plex_api.dart';
 import '../core/plex_models.dart';
 import '../state/app_model.dart';
+import 'manage.dart';
 import 'nav.dart';
 import 'person.dart';
 import 'theme.dart';
@@ -247,6 +248,14 @@ class _DetailScreenState extends State<DetailScreen> {
             icon: Icons.visibility_off_outlined,
             label: 'Play Privately',
             onPressed: () => playItem(context, item, isPrivate: true),
+          ),
+        if (canManage(app, item))
+          SecondaryButton(
+            icon: Icons.more_horiz,
+            label: 'Manage',
+            onPressed: () => showManageItem(context, item, onDeleted: () {
+              if (mounted) Navigator.of(context).pop();
+            }),
           ),
       ]),
     ]);

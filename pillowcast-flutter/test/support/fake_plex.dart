@@ -37,6 +37,12 @@ class FakePlex {
   /// Resume points (ms), by ratingKey.
   final offsets = <String, int>{'212': 12000};
 
+  /// The server's own settings, by id.
+  final prefs = <String, String>{'FriendlyName': serverName, 'allowMediaDeletion': 'true', 'ScannerLowPriority': 'false', 'TranscoderQuality': '0'};
+  /// Titles and summaries changed by editing, by ratingKey.
+  final edits = <String, Map<String, String>>{};
+  final deleted = <String>{};
+
   String get base => 'http://127.0.0.1:${_server.port}';
 
   static Future<FakePlex> start() async {
@@ -55,6 +61,7 @@ class FakePlex {
   Map<String, dynamic> _part(String rk) => {
         'id': int.parse(rk) * 10,
         'key': '/library/parts/${int.parse(rk) * 10}/file.mp4',
+        'file': '/media/$rk.mp4',
         'container': 'mp4',
         'duration': 40000,
         'Stream': [
@@ -139,6 +146,7 @@ class FakePlex {
       'parentTitle': 'Season 1',
       'index': n,
       'parentIndex': 1,
+      'librarySectionID': 2,
       'summary': 'Episode $n.',
       'thumb': '/library/metadata/$rk/thumb/1',
       'grandparentThumb': '/library/metadata/200/thumb/1',
@@ -187,8 +195,13 @@ class FakePlex {
 
   Map<String, dynamic> _container(Map<String, dynamic> body) => {'MediaContainer': body};
 
-  Map<String, dynamic> _items(List<Map<String, dynamic>> items) =>
-      _container({'size': items.length, 'totalSize': items.length, 'Metadata': items});
+  Map<String, dynamic> _items(List<Map<String, dynamic>> all) {
+    final items = [
+      for (final m in all)
+        if (!deleted.contains(m['ratingKey'])) {...m, ...?edits[m['ratingKey']]},
+    ];
+    return _container({'size': items.length, 'totalSize': items.length, 'Metadata': items});
+  }
 
   Future<void> _handle(HttpRequest req) async {
     final path = req.uri.path;
@@ -283,6 +296,10 @@ class FakePlex {
           ],
         }));
       }
+      if (req.method == 'PUT' && RegExp(r'^/library/sections/\d+/all$').hasMatch(path)) {
+        edits[q['id']!] = {'title': q['title.value']!, 'summary': q['summary.value']!};
+        return await empty();
+      }
       if (path == '/library/sections/1/all') {
         final actor = q['actor'];
         return await json(_items(actor == null || actor == '501' ? _movies : []));
@@ -302,6 +319,66 @@ class FakePlex {
       if (path == '/playlists') return await json(_items([_playlist]));
       if (path == '/playlists/300/items') return await json(_items([_movies.first, _episode(3)]));
 
+      // ---- managing the server
+      if (path == '/:/prefs') {
+        if (req.method == 'PUT') {
+          for (final MapEntry(:key, :value) in q.entries) {
+            if (prefs.containsKey(key)) prefs[key] = value;
+          }
+          return await empty();
+        }
+        Map<String, dynamic> setting(String id, String label, String type, String group, {bool advanced = false, bool hidden = false, String? choices}) => {
+              'id': id,
+              'label': label,
+              'summary': 'About $label.',
+              'type': type,
+              'group': group,
+              'advanced': advanced,
+              'hidden': hidden,
+              // Plex sends real booleans and numbers.
+              'value': switch (type) { 'bool' => prefs[id] == 'true', 'int' => int.parse(prefs[id] ?? '0'), _ => prefs[id] ?? '' },
+              'enumValues': ?choices,
+            };
+        return await json(_container({
+          'size': 5,
+          'Setting': [
+            setting('FriendlyName', 'Friendly name', 'text', 'general'),
+            setting('allowMediaDeletion', 'Allow media deletion', 'bool', 'library'),
+            setting('ScannerLowPriority', 'Run scanner tasks at a lower priority', 'bool', 'library', advanced: true),
+            setting('TranscoderQuality', 'Transcoder quality', 'int', 'transcoder', choices: '0:Automatic|1:Prefer higher speed|2:Prefer higher quality'),
+            setting('SecretThing', 'Not for people', 'text', '', hidden: true),
+          ],
+        }));
+      }
+      if (path == '/status/sessions') {
+        return await json(_container({
+          'size': 1,
+          'Metadata': [
+            {
+              'sessionKey': '7',
+              'title': 'Crickets',
+              'grandparentTitle': 'Sleepy Hollow Lane',
+              'User': {'title': 'Robin'},
+              'Player': {'title': 'Bedroom TV', 'state': 'paused'},
+              'Session': {'id': 'abc'},
+            },
+          ],
+        }));
+      }
+      if (path == '/status/sessions/terminate') return await empty();
+      if (RegExp(r'^/library/sections/\d+/(refresh|emptyTrash)$').hasMatch(path)) return await empty();
+      if (req.method == 'PUT' && RegExp(r'^/library/metadata/\d+/(refresh|analyze)$').hasMatch(path)) return await empty();
+      final removing = RegExp(r'^/(?:library/metadata|playlists)/(\d+)$').firstMatch(path);
+      if (removing != null && req.method == 'DELETE') {
+        if (prefs['allowMediaDeletion'] != 'true') return await empty(403);
+        deleted.add(removing.group(1)!);
+        return await empty();
+      }
+      if (removing != null && req.method == 'PUT') {
+        edits[removing.group(1)!] = {'title': q['title'] ?? '', 'summary': q['summary'] ?? ''};
+        return await empty();
+      }
+
       final meta = RegExp(r'^/library/metadata/(\d+)(/[a-zA-Z]+)?(/.*)?$').firstMatch(path);
       if (meta != null) {
         final rk = meta.group(1)!;
@@ -314,7 +391,7 @@ class FakePlex {
         }
         if (sub == '/allLeaves') return await json(_items(rk == '200' || rk == '201' ? _episodes : []));
         if (sub == '/related' || sub == '/extras') return await json(_container({'size': 0}));
-        final m = _metadata(rk);
+        final m = deleted.contains(rk) ? null : _metadata(rk);
         if (m == null) return await empty(404);
         return await json(_items([m]));
       }

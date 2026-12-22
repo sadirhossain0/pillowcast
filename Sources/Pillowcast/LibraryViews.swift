@@ -269,8 +269,18 @@ struct LibraryView: View {
                 .help("Sort and filter")
                 .disabled(tab != .all)
             }
+            if server?.isOwned == true {
+                ToolbarItem {
+                    Menu {
+                        ManageLibraryButtons(library: library)
+                    } label: {
+                        Label("Manage Library", systemImage: "ellipsis.circle")
+                    }
+                    .help("Scan for files, refresh details, empty the trash")
+                }
+            }
         }
-        .task(id: "\(library.id)|\(sortRaw)|\(unwatchedOnly)") { await reload() }
+        .task(id: "\(library.id)|\(sortRaw)|\(unwatchedOnly)|\(app.libraryVersion)") { await reload() }
         .task(id: "\(library.id)|\(tab)|\(app.refreshID)") {
             if tab == .collections { await loadCollections() }
         }

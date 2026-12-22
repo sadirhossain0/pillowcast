@@ -179,12 +179,15 @@ class PlexStream {
 class PlexPart {
   final int id;
   final String? key, container, indexes;
+  /// Where the file is on the server. Only the server's owner is told.
+  final String? file;
   final int? duration;
   final List<PlexStream> streams;
-  PlexPart({required this.id, this.key, this.container, this.indexes, this.duration, this.streams = const []});
+  PlexPart({required this.id, this.key, this.file, this.container, this.indexes, this.duration, this.streams = const []});
   factory PlexPart.fromJson(Map<String, dynamic> j) => PlexPart(
         id: _int(j['id']) ?? 0,
         key: _str(j['key']),
+        file: _str(j['file']),
         container: _str(j['container']),
         indexes: _str(j['indexes']),
         duration: _int(j['duration']),
@@ -249,7 +252,7 @@ class PlexItem {
   final String? parentTitle, grandparentTitle, parentRatingKey, grandparentRatingKey;
   final String? contentRating, originallyAvailableAt, subtype, composite, tagline, studio;
   final int? year, index, parentIndex, duration, viewOffset, viewCount, leafCount, viewedLeafCount;
-  final int? childCount, extraType, addedAt, lastViewedAt;
+  final int? childCount, extraType, addedAt, lastViewedAt, librarySectionID;
   final double? audienceRating, rating;
   final List<String> genres, directors, writers;
   final List<PlexRole> roles;
@@ -291,6 +294,7 @@ class PlexItem {
     this.extraType,
     this.addedAt,
     this.lastViewedAt,
+    this.librarySectionID,
     this.audienceRating,
     this.rating,
     this.genres = const [],
@@ -342,6 +346,7 @@ class PlexItem {
       extraType: _int(j['extraType']),
       addedAt: _int(j['addedAt']),
       lastViewedAt: _int(j['lastViewedAt']),
+      librarySectionID: _int(j['librarySectionID']),
       audienceRating: _double(j['audienceRating']),
       rating: _double(j['rating']),
       genres: tags('Genre'),

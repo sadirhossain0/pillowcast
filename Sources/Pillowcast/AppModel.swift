@@ -39,6 +39,14 @@ final class AppModel {
     var refreshID = UUID()
     /// A message for an alert, such as a Shortcuts link that couldn't be carried out.
     var notice: String?
+    /// The item being edited or about to be deleted, and the library whose trash is about to be emptied.
+    var editing: PlexItem?
+    var deleting: PlexItem?
+    var emptyingTrash: PlexLibrary?
+    /// Items deleted since the app opened: a page showing one closes.
+    var deletedIDs: Set<String> = []
+    /// Changes when a library's contents were changed from here.
+    var libraryVersion = 0
 
     /// The token everything uses: the active profile's, or the signed-in account's.
     @ObservationIgnored private var token: String?
