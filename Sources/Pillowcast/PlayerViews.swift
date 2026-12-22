@@ -1201,6 +1201,8 @@ struct PlaybackCommands: Commands {
             ))
             .keyboardShortcut("p", modifiers: [.command, .control])
             .disabled(player == nil || player?.isSleepMix == true)
+            Button("Never Play This Episode in the Sleep Mix") { player?.neverPlayInMix() }
+                .disabled(player?.isSleepMix != true || player?.item?.type != "episode")
 
             Divider()
 

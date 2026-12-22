@@ -251,6 +251,37 @@ final class SleepMix {
         save()
     }
 
+    /// Only episodes already seen: no spoilers, nothing new to stay awake for.
+    var watchedOnly: Bool = UserDefaults.standard.object(forKey: "sleepMixWatchedOnly") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(watchedOnly, forKey: "sleepMixWatchedOnly") }
+    }
+
+    /// Episodes (by id) the mix never plays.
+    private(set) var blocked: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "sleepMixBlocked") ?? [])
+
+    func block(_ episode: PlexItem) {
+        blocked.insert(episode.id)
+        UserDefaults.standard.set(Array(blocked), forKey: "sleepMixBlocked")
+    }
+
+    func clearBlocked() {
+        blocked = []
+        UserDefaults.standard.removeObject(forKey: "sleepMixBlocked")
+    }
+
+    /// The episodes of one show the mix may pick from: never a blocked one or the one playing, only watched
+    /// ones when `watchedOnly` (unless none are), and not a recent pick while others remain.
+    nonisolated static func pool(_ episodes: [PlexItem], current: String?, recent: [String],
+                                 blocked: Set<String>, watchedOnly: Bool) -> [PlexItem] {
+        var candidates = episodes.filter { $0.id != current && !blocked.contains($0.id) }
+        if watchedOnly {
+            let watched = candidates.filter(\.isWatched)
+            if !watched.isEmpty { candidates = watched }
+        }
+        let fresh = candidates.filter { !recent.contains($0.id) }
+        return fresh.isEmpty ? candidates : fresh
+    }
+
     private func save() {
         guard let data = try? JSONEncoder().encode(shows) else { return }
         UserDefaults.standard.set(data, forKey: Self.key)
@@ -855,6 +886,18 @@ struct SleepMixView: View {
                 }
                 .labelsHidden()
                 .fixedSize()
+            }
+            Toggle(isOn: Binding(get: { mix.watchedOnly }, set: { mix.watchedOnly = $0 })) {
+                Text("Only episodes you've seen")
+                Text("No spoilers, and nothing new to stay awake for. Shows you haven't watched yet play any episode.")
+            }
+            .toggleStyle(.switch)
+            if !mix.blocked.isEmpty {
+                HStack {
+                    Label("\(mix.blocked.count) \(mix.blocked.count == 1 ? "episode" : "episodes") left out", systemImage: "nosign")
+                        .foregroundStyle(.secondary)
+                    Button("Let Them Back In") { mix.clearBlocked() }
+                }
             }
         }
     }

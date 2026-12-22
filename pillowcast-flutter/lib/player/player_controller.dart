@@ -948,8 +948,8 @@ class PlayerController extends ChangeNotifier {
         }
       }
       if (episodes.isEmpty) continue;
-      final fresh = episodes.where((e) => e.id != current && !_mixRecent.contains(e.id)).toList();
-      final pool = fresh.isEmpty ? episodes.where((e) => e.id != current).toList() : fresh;
+      final mix = SleepMix.shared;
+      final pool = SleepMix.pool(episodes, current: current, recent: _mixRecent, blocked: mix.blocked, watchedOnly: mix.watchedOnly);
       if (pool.isEmpty) continue;
       final pick = pool[rng.nextInt(pool.length)];
       _mixRecent.add(pick.id);
@@ -957,6 +957,16 @@ class PlayerController extends ChangeNotifier {
       return pick;
     }
     return null;
+  }
+
+  /// Keeps this episode out of the Sleep Mix for good, and moves on to another.
+  Future<void> neverPlayInMix() async {
+    final current = item;
+    if (!isSleepMix || current == null) return;
+    SleepMix.shared.block(current);
+    flash('The Sleep Mix won\'t play this episode again.');
+    nextItem ??= await _nextMixEpisode(current.id);
+    await playNext();
   }
 
   // MARK: Private viewing & messages

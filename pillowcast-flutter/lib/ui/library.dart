@@ -259,6 +259,21 @@ class SleepMixScreen extends StatelessWidget {
               onChanged: (v) => mix.minutes = v ?? 60,
             ),
           ]),
+          const SizedBox(height: 12),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Only episodes you\'ve seen'),
+            subtitle: const Text('No spoilers, and nothing new to stay awake for. Shows you haven\'t watched yet play any episode.'),
+            value: mix.watchedOnly,
+            onChanged: (v) => mix.watchedOnly = v,
+          ),
+          if (mix.blocked.isNotEmpty)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.block_rounded),
+              title: Text('${mix.blocked.length} ${mix.blocked.length == 1 ? 'episode' : 'episodes'} left out'),
+              trailing: TextButton(onPressed: mix.clearBlocked, child: const Text('Let them back in')),
+            ),
           const SizedBox(height: 28),
           if (mix.shows.isEmpty)
             const StatusMessage(

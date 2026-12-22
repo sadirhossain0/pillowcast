@@ -27,6 +27,7 @@ class Prefs extends ChangeNotifier {
   static const miniOpacity = 'miniPlayerOpacity';
   static const autoPiP = 'autoPictureInPicture';
   static const sleepMixMinutes = 'sleepMixMinutes';
+  static const mixWatchedOnly = 'sleepMixWatchedOnly';
   static const hardwareVideo = 'hardwareVideo';
   static const autoUpdate = 'updateAutomatically';
   static const sleepFadeMinutes = 'sleepFadeMinutes';
@@ -45,6 +46,7 @@ class Prefs extends ChangeNotifier {
     volume: 100.0,
     autoSkipIntro: true,
     autoSkipCredits: true,
+    mixWatchedOnly: true,
     stillWatching: 60,
     bedtimeLook: true,
     sleptThrough: 'ask',

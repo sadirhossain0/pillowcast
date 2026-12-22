@@ -388,4 +388,34 @@ void main() {
       expect(autoSkipAction(credits, skipIntros: true, skipCredits: false, skipGoesToNext: true, nextWouldPlay: true), AutoSkip.none);
     });
   });
+
+  group('Smarter Sleep Mix', () {
+    PlexItem ep(String key, {bool watched = false}) =>
+        PlexItem.fromJson({'ratingKey': key, 'key': '/library/metadata/$key', 'type': 'episode', 'title': 'E$key', if (watched) 'viewCount': 1});
+    final eps = [ep('1', watched: true), ep('2'), ep('3', watched: true), ep('4', watched: true)];
+    List<String> keys(List<PlexItem> l) => [for (final e in l) e.ratingKey];
+
+    test('only watched episodes, unless there are none', () {
+      expect(keys(SleepMix.pool(eps, watchedOnly: true)), ['1', '3', '4']);
+      expect(keys(SleepMix.pool([ep('5'), ep('6')], watchedOnly: true)), ['5', '6']);
+      expect(keys(SleepMix.pool(eps)), ['1', '2', '3', '4']);
+    });
+
+    test('never a blocked episode or the one playing; recent picks last', () {
+      final pool = SleepMix.pool(eps, current: eps[0].id, blocked: {eps[2].id}, watchedOnly: true);
+      expect(keys(pool), ['4']);
+      expect(keys(SleepMix.pool(eps, recent: [eps[1].id, eps[2].id])), ['1', '4']);
+      expect(keys(SleepMix.pool(eps, recent: [for (final e in eps) e.id])), ['1', '2', '3', '4']);
+    });
+
+    test('blocking is saved', () {
+      SleepMix.shared.block(eps[1]);
+      SleepMix.reset();
+      expect(SleepMix.shared.blocked, {eps[1].id});
+      SleepMix.shared.clearBlocked();
+      SleepMix.reset();
+      expect(SleepMix.shared.blocked, isEmpty);
+      expect(SleepMix.shared.watchedOnly, isTrue);
+    });
+  });
 }
