@@ -323,6 +323,9 @@ struct PillButtonStyle: ButtonStyle {
             configuration.label
                 .font(.callout.weight(.semibold))
                 .labelStyle(.titleAndIcon)
+                // Never squeezed into a column of syllables: rows of these wrap instead (`FlowLayout`).
+                .lineLimit(1)
+                .fixedSize()
                 .padding(.horizontal, 18)
                 .padding(.vertical, 10)
                 .foregroundStyle(prominent ? Color.black : Color.white)
@@ -619,5 +622,55 @@ struct MediaRow<Item: Identifiable, Card: View>: View {
         guard !items.isEmpty else { return }
         let target = min(max(leadingIndex + direction * pageSize, 0), items.count - 1)
         withAnimation(Theme.spring) { leadingID = items[target].id }
+    }
+}
+
+/// A row that carries on below when it runs out of width, like words in a paragraph.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 10
+
+    private struct Row {
+        var items: [(index: Int, size: CGSize)] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func rows(_ subviews: Subviews, within maxWidth: CGFloat) -> [Row] {
+        var rows: [Row] = []
+        for (index, subview) in subviews.enumerated() {
+            let size = subview.sizeThatFits(.unspecified)
+            // Half a point of slack, so rounding can't push the last item down.
+            if let last = rows.last, last.width + spacing + size.width <= maxWidth + 0.5 {
+                rows[rows.count - 1].width += spacing + size.width
+            } else {
+                rows.append(Row(width: size.width))
+            }
+            rows[rows.count - 1].items.append((index, size))
+            rows[rows.count - 1].height = max(rows[rows.count - 1].height, size.height)
+        }
+        return rows
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = self.rows(subviews, within: proposal.width ?? .infinity)
+        return CGSize(
+            width: rows.map(\.width).max() ?? 0,
+            height: rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(rows.count - 1, 0))
+        )
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(subviews, within: bounds.width) {
+            var x = bounds.minX
+            for (index, size) in row.items {
+                subviews[index].place(
+                    at: CGPoint(x: x, y: y + (row.height - size.height) / 2),
+                    anchor: .topLeading, proposal: ProposedViewSize(size)
+                )
+                x += size.width + spacing
+            }
+            y += row.height + spacing
+        }
     }
 }
