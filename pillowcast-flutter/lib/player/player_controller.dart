@@ -119,7 +119,12 @@ class PlayerController extends ChangeNotifier {
   PlexServer? _server;
   String _session = const Uuid().v4();
   bool _forceTranscode = false;
-  double? _pendingSeek;
+  /// From choosing a video until mpv has it open. Until then mpv still reports the previous video's
+  /// position, and refuses to seek; a seek made meanwhile waits in [_seekWhenLoaded].
+  bool _isLoading = false;
+  bool _opened = false;
+  double _loadingFrom = 0;
+  double? _seekWhenLoaded;
   DateTime _lastReport = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _ticker, _upNext, _toastTimer;
   final _subs = <StreamSubscription>[];
@@ -158,7 +163,7 @@ class PlayerController extends ChangeNotifier {
       }
     }));
     _subs.add(player.stream.completed.listen((done) {
-      if (done) _itemEnded();
+      if (done && !_isLoading) _itemEnded();
     }));
     _subs.add(player.stream.error.listen(_playerError));
     if (kDebugMode) {
@@ -286,7 +291,10 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> _openURL(String url, Map<String, String> headers, double resumeAt) async {
     isBuffering = true;
-    _pendingSeek = resumeAt > 3 ? resumeAt : null;
+    _isLoading = true;
+    _opened = false;
+    _loadingFrom = resumeAt > 3 ? resumeAt : 0;
+    _seekWhenLoaded = null;
     final token = ++_loadToken;
     _notify();
     await player.open(
@@ -294,8 +302,23 @@ class PlayerController extends ChangeNotifier {
       play: true,
     );
     if (token != _loadToken) return;
+    // open() has cleared the previous video's position and length by now.
+    _opened = true;
     await player.setRate(speed);
-    _pendingSeek = null;
+  }
+
+  /// True once mpv has the new video open (and, when resuming, has gone to its place).
+  bool _finishLoading() {
+    if (!_isLoading) return true;
+    final s = player.state;
+    if (!_opened || !(s.position > Duration.zero || (_loadingFrom == 0 && s.duration > Duration.zero))) return false;
+    _isLoading = false;
+    final target = _seekWhenLoaded;
+    _seekWhenLoaded = null;
+    if (target == null) return true;
+    seek(target);
+    // mpv's position catches up by the next tick.
+    return false;
   }
 
   void _playerError(String message) {
@@ -442,7 +465,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   void _tick() {
-    if (_disposed || _pendingSeek != null || isScrubbing) return;
+    if (_disposed || !_finishLoading() || isScrubbing) return;
     final seconds = player.state.position.inMilliseconds / 1000;
     if (!seconds.isFinite) return;
     if ((seconds - currentTime).abs() > 0.05) {
@@ -616,6 +639,11 @@ class PlayerController extends ChangeNotifier {
     final upper = duration > 1 ? duration - 1 : max(seconds, 0.0);
     final target = seconds.clamp(0.0, upper).toDouble();
     currentTime = target;
+    if (_isLoading) {
+      _seekWhenLoaded = target;
+      _notify();
+      return;
+    }
     player.seek(Duration(milliseconds: (target * 1000).round()));
     _report(isPlaying ? 'playing' : 'paused');
     _notify();

@@ -152,8 +152,15 @@ void main() {
     await shot(tester, '8-up-next');
     expect(fake.scrobbled, contains('212'));
     await tester.tap(find.text('Play Now'));
-    await pumpUntil(tester, () => c.item?.ratingKey == '213' && c.isPlaying && c.currentTime > 1 && c.duration > 30, 'episode 3',
-        timeout: 30);
+    await pumpUntil(tester, () => c.item?.ratingKey == '213', 'episode 3', timeout: 30);
+    // Seeking before the new video is open waits for it, and the old position isn't taken for the new one's.
+    c.seek(5);
+    await pumpUntil(tester, () {
+      expect(c.currentTime, lessThan(30), reason: 'episode 2\'s position');
+      return c.isPlaying && c.currentTime > 6;
+    }, 'episode 3 playing from 0:05', timeout: 30);
+    final reported = fake.timelines.where((t) => t['ratingKey'] == '213').map((t) => int.parse(t['time']!));
+    expect(reported.every((ms) => ms < 30000), isTrue, reason: 'Plex was told $reported');
 
     // ---- Playing on with the screen off (Android phones)
     if (BackgroundPlayback.enabled) {
