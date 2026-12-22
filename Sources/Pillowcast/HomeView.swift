@@ -1,5 +1,51 @@
 import SwiftUI
 
+/// "Living Room is offline, so its shows aren't here." With a way to try again.
+private struct OfflineServersNotice: View {
+    let servers: [ServerState]
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "wifi.exclamationmark")
+                .foregroundStyle(.orange)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(headline)
+                    .font(.callout.weight(.semibold))
+                Text("Check that the server's computer is awake and Plex Media Server is running.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Button {
+                Task {
+                    for server in servers { await app.reconnect(server.id) }
+                    app.refreshID = UUID()
+                }
+            } label: {
+                Label("Try Again", systemImage: "arrow.clockwise")
+            }
+            .buttonStyle(PillButtonStyle())
+            .help(servers.compactMap(\.error).first ?? "")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Color.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.orange.opacity(0.22))
+        }
+    }
+
+    private var headline: String {
+        let names = servers.map(\.name)
+        let list = names.count <= 2 ? names.joined(separator: " and ") : "\(names.count) of your servers"
+        let verb = names.count == 1 ? "is" : "are"
+        let whose = names.count == 1 ? "its" : "their"
+        return "\(list) \(verb) offline, so \(whose) shows aren't here."
+    }
+}
+
 /// The first page: a banner of recently added titles, then Continue Watching from every server,
 /// then each server's own rows.
 struct HomeView: View {
@@ -15,6 +61,12 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 30) {
+                if !app.offlineServers.isEmpty, !app.connectedServers.isEmpty {
+                    OfflineServersNotice(servers: app.offlineServers)
+                        .padding(.horizontal, 32)
+                        .padding(.top, 14)
+                        .transition(.opacity)
+                }
                 if let night = SleepJournal.shared.bannerRecord {
                     DozeBanner(record: night)
                         .padding(.horizontal, 32)
@@ -64,6 +116,7 @@ struct HomeView: View {
             }
         }
         .animation(.easeOut(duration: 0.3), value: loading)
+        .animation(Theme.spring, value: app.offlineServers.map(\.id))
         .animation(Theme.spring, value: SleepJournal.shared.bannerRecord?.id)
         .navigationTitle("Home")
         .task(id: "\(app.refreshID)|\(app.serversKey)") { await load() }

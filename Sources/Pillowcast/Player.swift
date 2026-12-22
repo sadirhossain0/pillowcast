@@ -820,6 +820,8 @@ final class PlayerController {
 
     /// The screen goes dark while the sound plays on. Moving the mouse shows the controls over it as usual.
     private(set) var isScreenDimmed = false
+    /// The keyboard shortcuts sheet (?).
+    var showsShortcuts = false
 
     func toggleScreenDimmed() {
         isScreenDimmed.toggle()

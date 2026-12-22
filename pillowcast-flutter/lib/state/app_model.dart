@@ -58,6 +58,8 @@ class AppModel extends ChangeNotifier {
   static const _serverURIsKey = 'serverURIs';
 
   List<PlexServer> get connectedServers => [for (final s in servers) if (s.connection != null) s.connection!];
+  /// Servers that didn't answer (not those still connecting).
+  List<ServerState> get offlineServers => servers.where((s) => !s.isOnline && !s.isConnecting).toList();
   PlexServer? get server => connectedServers.firstOrNull;
   List<PlexLibrary> get libraries => [for (final s in servers) ...s.libraries];
   bool get hasSeveralServers => servers.length > 1;
