@@ -131,6 +131,24 @@ class SettingsScreen extends StatelessWidget {
               [for (final m in GoToSleep.timerChoices) (m, m == 0 ? 'None' : '$m minutes')], (m) => prefs.setInt(Prefs.goToSleepMinutes, m)),
           toggle('Start with the screen dimmed', Prefs.goToSleepDims,
               subtitle: 'The Go to Sleep button on Home plays your Sleep Mix, or what you were last watching if the mix is empty.'),
+          ListenableBuilder(
+            listenable: SleepStats.shared,
+            builder: (context, _) {
+              final stats = SleepStats.shared;
+              final n = stats.nights.length;
+              return ListTile(
+                leading: const Icon(Icons.insights_rounded),
+                title: Text(stats.sentence ?? 'Learning how long you take to fall asleep'),
+                subtitle: Text(
+                  n < SleepStats.enough
+                      ? 'After ${SleepStats.enough} nights that end with the sleep timer, Home suggests a timer length. $n so far. Kept on this device only.'
+                      : 'From your last ${n > 30 ? 30 : n} nights that ended with the sleep timer. Kept on this device only.',
+                  style: const TextStyle(color: AppTheme.subtle),
+                ),
+                trailing: n == 0 ? null : TextButton(onPressed: stats.clear, child: const Text('Forget')),
+              );
+            },
+          ),
         ]),
         section('Bedtime', [
           toggle('Fade the sound out before the sleep timer ends', Prefs.sleepFade),

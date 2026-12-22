@@ -133,6 +133,77 @@ struct DozeRecord: Codable, Hashable, Identifiable {
     }
 }
 
+/// How long it takes you to fall asleep: from starting to watch (or setting a sleep timer) to the last
+/// time you touched the Mac, on nights the sleep timer ended with nobody around. Kept on this Mac only.
+@MainActor @Observable
+final class SleepStats {
+    static let shared = SleepStats()
+
+    struct Night: Codable, Equatable {
+        var date: Date
+        var minutes: Double
+    }
+
+    static let keep = 60
+    /// Nights needed before saying anything.
+    static let enough = 5
+    private static let key = "sleepStats"
+
+    /// Newest first.
+    private(set) var nights: [Night] = []
+
+    private init() {
+        if let data = UserDefaults.standard.data(forKey: Self.key),
+           let saved = try? JSONDecoder().decode([Night].self, from: data) { nights = saved }
+    }
+
+    /// One a night: falling asleep again within 10 hours replaces the earlier one.
+    func note(start: Date, lastActive: Date) {
+        let minutes = lastActive.timeIntervalSince(start) / 60
+        guard minutes >= 1, minutes <= 6 * 60 else { return }
+        if let latest = nights.first, lastActive.timeIntervalSince(latest.date) < 10 * 3600 { nights.removeFirst() }
+        nights.insert(Night(date: lastActive, minutes: minutes), at: 0)
+        if nights.count > Self.keep { nights.removeLast(nights.count - Self.keep) }
+        save()
+    }
+
+    func clear() {
+        nights = []
+        save()
+    }
+
+    private func save() {
+        if let data = try? JSONEncoder().encode(nights) { UserDefaults.standard.set(data, forKey: Self.key) }
+    }
+
+    private var recent: [Double] { nights.prefix(30).map(\.minutes) }
+    /// The middle of your last 30 nights, in whole minutes; nil until there are `enough`.
+    var typicalMinutes: Int? { Self.typical(recent) }
+    var suggestedTimer: Int? { Self.suggest(recent) }
+
+    nonisolated static func typical(_ minutes: [Double]) -> Int? {
+        guard minutes.count >= enough else { return nil }
+        let sorted = minutes.sorted(), mid = sorted.count / 2
+        let median = sorted.count % 2 == 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+        return Int(median.rounded())
+    }
+
+    /// The shortest timer choice that runs at least 10 minutes past when you'd fallen asleep on four nights in five.
+    nonisolated static func suggest(_ minutes: [Double], choices: [Int] = [15, 30, 45, 60, 90, 120]) -> Int? {
+        guard minutes.count >= enough, let last = choices.last else { return nil }
+        let sorted = minutes.sorted()
+        let p80 = sorted[Int((Double(sorted.count - 1) * 0.8).rounded())]
+        return choices.first { Double($0) >= p80 + 10 } ?? last
+    }
+
+    /// "You usually drift off about 24 minutes in."
+    var sentence: String? {
+        guard let m = typicalMinutes, m >= 1 else { return nil }
+        let time = m < 60 ? "\(m) minutes" : m % 60 == 0 ? "\(m / 60) hr" : "\(m / 60) hr \(m % 60) min"
+        return "You usually drift off about \(time) in."
+    }
+}
+
 /// Remembers the nights you dozed off, so Pillowcast can offer to pick up from there.
 @MainActor @Observable
 final class SleepJournal {
@@ -759,6 +830,7 @@ struct GoToSleepCard: View {
     // Read so the card updates as Bedtime settings change.
     @AppStorage(Prefs.goToSleepMinutes) private var minutes = 60
     @AppStorage(Prefs.goToSleepDims) private var dims = false
+    private let stats = SleepStats.shared
 
     var body: some View {
         HStack(spacing: 14) {
@@ -775,6 +847,19 @@ struct GoToSleepCard: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
+                if let sentence = stats.sentence {
+                    HStack(spacing: 8) {
+                        if let suggested = stats.suggestedTimer, suggested != minutes {
+                            Text("\(sentence) A \(suggested)-minute timer would cover most nights.")
+                            Button("Use \(suggested) Minutes") { minutes = suggested }
+                                .buttonStyle(.link)
+                        } else {
+                            Text(sentence)
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
             }
             Spacer(minLength: 8)
             Button { openWindow(value: current.request) } label: {

@@ -185,6 +185,7 @@ class PlayerController extends ChangeNotifier {
   // MARK: Loading
 
   Future<void> load(PlayRequest request) async {
+    _bedtimeStart = DateTime.now();
     isPrivate = request.isPrivate;
     _startRequestedSleepTimer(request);
     if (request.startDimmed) {
@@ -585,7 +586,11 @@ class PlayerController extends ChangeNotifier {
     _notify();
   }
 
+  /// When this night's watching began, or the sleep timer was last set: for [SleepStats].
+  DateTime _bedtimeStart = DateTime.now();
+
   void _sleepTimerStarted() {
+    _bedtimeStart = DateTime.now();
     if (!Prefs.instance.getBool(Prefs.hideSubtitlesWhenSleeping)) return;
     if (selectedSubtitleID != null) {
       unawaited(selectSubtitle(null));
@@ -756,6 +761,9 @@ class PlayerController extends ChangeNotifier {
     _timerFade = 1;
     _updateFade();
     _report('paused');
+    if (idleSeconds >= 120) {
+      SleepStats.shared.note(start: _bedtimeStart, lastActive: DateTime.now().subtract(Duration(milliseconds: (idleSeconds * 1000).round())));
+    }
     _noteDozedOff();
     if (Prefs.instance.getBool(Prefs.bedtimeLook)) _setBedtimeLevel(1);
     _keepAwake(false);

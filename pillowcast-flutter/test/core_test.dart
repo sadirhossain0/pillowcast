@@ -418,4 +418,36 @@ void main() {
       expect(SleepMix.shared.watchedOnly, isTrue);
     });
   });
+
+  group('Sleep stats', () {
+    test('nothing until five nights', () {
+      expect(SleepStats.typical([20, 25, 30, 22]), isNull);
+      expect(SleepStats.suggest([20, 25, 30, 22]), isNull);
+    });
+
+    test('typical time and a timer that covers most nights', () {
+      final nights = <double>[24, 18, 31, 22, 27, 40, 20];
+      expect(SleepStats.typical(nights), 24);
+      // Four nights in five fall asleep by 31 minutes: 31 + 10 → 45.
+      expect(SleepStats.suggest(nights), 45);
+      expect(SleepStats.suggest([100.0, 110, 115, 120, 130]), 120);
+      expect(SleepStats.suggest([3.0, 4, 5, 2, 4]), 15);
+    });
+
+    test('one record a night, saved', () {
+      final stats = SleepStats.shared..clear();
+      final night = DateTime(2026, 12, 1, 23);
+      stats.note(start: night, lastActive: night.add(const Duration(minutes: 20)));
+      stats.note(start: night.add(const Duration(minutes: 50)), lastActive: night.add(const Duration(minutes: 80)));
+      stats.note(start: night.add(const Duration(days: 1)), lastActive: night.add(const Duration(days: 1, minutes: 25)));
+      stats.note(start: night, lastActive: night.add(const Duration(seconds: 20))); // too short to count
+      SleepStats.reset();
+      expect([for (final n in SleepStats.shared.nights) n.minutes], [25, 30]);
+      for (var i = 2; i < 5; i++) {
+        SleepStats.shared.note(start: night.add(Duration(days: i)), lastActive: night.add(Duration(days: i, minutes: 20 + i)));
+      }
+      expect(SleepStats.shared.sentence, 'You usually drift off about 24 minutes in.');
+      SleepStats.shared.clear();
+    });
+  });
 }

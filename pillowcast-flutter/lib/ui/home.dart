@@ -89,7 +89,7 @@ class _HomeScreenState extends State<HomeScreen> {
             },
           ),
           ListenableBuilder(
-            listenable: Listenable.merge([SleepMix.shared, Prefs.instance]),
+            listenable: Listenable.merge([SleepMix.shared, Prefs.instance, SleepStats.shared]),
             builder: (context, _) {
               final plan = GoToSleep.plan(
                 continueWatching: continueWatching,
@@ -190,10 +190,25 @@ class _GoToSleepCard extends StatelessWidget {
       label: 'Go to Sleep',
       onPressed: () => unawaited(play(context, plan.request)),
     );
+    final stats = SleepStats.shared, sentence = stats.sentence, suggested = stats.suggestedTimer;
     final text = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const Text('Ready for bed?', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
       const SizedBox(height: 2),
       Text(plan.summary, style: const TextStyle(color: AppTheme.subtle)),
+      if (sentence != null) ...[
+        const SizedBox(height: 6),
+        Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
+          Text(
+            suggested != null && suggested != plan.minutes ? '$sentence A $suggested-minute timer would cover most nights.' : sentence,
+            style: const TextStyle(color: AppTheme.subtle, fontSize: 13),
+          ),
+          if (suggested != null && suggested != plan.minutes)
+            TextButton(
+              onPressed: () => Prefs.instance.setInt(Prefs.goToSleepMinutes, suggested),
+              child: Text('Use $suggested minutes'),
+            ),
+        ]),
+      ],
     ]);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),

@@ -804,6 +804,7 @@ private struct BedtimeSettings: View {
                     ForEach(GoToSleep.timerChoices, id: \.self) { Text($0 == 0 ? "None" : "\($0) minutes").tag($0) }
                 }
                 Toggle("Start with the screen dimmed", isOn: $goToSleepDims)
+                SleepStatsRow()
             } header: {
                 Text("Go to Sleep")
             } footer: {
@@ -1039,6 +1040,27 @@ private struct UpdateSettings: View {
         case .ready(let version): "Version \(version) is ready"
         case .upToDate: "Up to date"
         case .failed(let message): message
+        }
+    }
+}
+
+/// Settings → Bedtime: what Pillowcast has learned about how long you take to fall asleep.
+private struct SleepStatsRow: View {
+    private let stats = SleepStats.shared
+
+    var body: some View {
+        let n = stats.nights.count
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(stats.sentence ?? "Learning how long you take to fall asleep")
+                Text(n < SleepStats.enough
+                     ? "After \(SleepStats.enough) nights that end with the sleep timer, Home suggests a timer length. \(n) so far. Kept on this Mac only."
+                     : "From your last \(min(n, 30)) nights that ended with the sleep timer. Kept on this Mac only.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if n > 0 { Button("Forget") { stats.clear() } }
         }
     }
 }
