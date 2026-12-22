@@ -50,6 +50,25 @@ AutoSkip autoSkipAction(PlexMarker marker,
   return skipGoesToNext && !nextWouldPlay ? AutoSkip.toMarkerEnd : AutoSkip.skip;
 }
 
+/// Notices when a stream that should be playing has stopped arriving.
+class StallWatch {
+  static const limit = Duration(seconds: 20);
+  DateTime? _since;
+
+  void reset() => _since = null;
+
+  /// True once [stalled] has held for [limit]; then it starts counting again.
+  bool update({required bool stalled, required DateTime now}) {
+    if (!stalled) {
+      _since = null;
+      return false;
+    }
+    if (now.difference(_since ??= now) < limit) return false;
+    _since = null;
+    return true;
+  }
+}
+
 /// Plays one video at a time from Plex, with the sleep timer and everything around falling asleep.
 class PlayerController extends ChangeNotifier {
   PlayerController(this.app, {Player? player}) : player = player ??
@@ -125,6 +144,13 @@ class PlayerController extends ChangeNotifier {
   bool _opened = false;
   double _loadingFrom = 0;
   double? _seekWhenLoaded;
+  /// Plex drops a stream nobody has read for a few minutes, and mpv then waits on it forever.
+  @visibleForTesting
+  static Duration reconnectAfterPause = const Duration(minutes: 2);
+  /// When this stream was paused; null while it plays, and until it first has.
+  DateTime? _pausedAt;
+  bool _streamLost = false;
+  final _stall = StallWatch();
   DateTime _lastReport = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _ticker, _upNext, _toastTimer;
   final _subs = <StreamSubscription>[];
@@ -293,6 +319,9 @@ class PlayerController extends ChangeNotifier {
     isBuffering = true;
     _isLoading = true;
     _opened = false;
+    _pausedAt = null;
+    _streamLost = false;
+    _stall.reset();
     _loadingFrom = resumeAt > 3 ? resumeAt : 0;
     _seekWhenLoaded = null;
     final token = ++_loadToken;
@@ -328,6 +357,11 @@ class PlayerController extends ChangeNotifier {
     if (!(lower.contains('failed') || lower.contains('error') || lower.contains('cannot') || lower.contains('unrecognized'))) return;
     // Hardware decoding that doesn't work here: mpv falls back to software decoding by itself.
     if (isHardwareDecodingNoise(lower)) return;
+    // Lost while paused: play() opens it again, rather than it starting up by itself.
+    if (_pausedAt != null) {
+      _streamLost = true;
+      return;
+    }
     if (!isTranscoding && item != null && !_forceTranscode) {
       // A file mpv couldn't open directly: retry once through Plex's transcoder.
       _forceTranscode = true;
@@ -428,11 +462,18 @@ class PlayerController extends ChangeNotifier {
     await _startStream(currentTime);
   }
 
+  /// A fresh stream from the server, from the same place.
+  void _reconnect() {
+    errorMessage = null;
+    unawaited(_restartStream());
+  }
+
   // MARK: Time & state
 
   void _playingChanged(bool playing) {
     if (playing == isPlaying) return;
     isPlaying = playing;
+    _pausedAt = playing || _isLoading ? null : DateTime.now();
     if (playing) {
       pausedBySleepTimer = false;
       _timerFade = sleepTimer.mode == SleepMode.countdown && sleepTimer.fadeOut
@@ -471,6 +512,11 @@ class PlayerController extends ChangeNotifier {
     if ((seconds - currentTime).abs() > 0.05) {
       currentTime = seconds;
       _notify();
+    }
+    // Only once the stream has loaded, so a server that is down isn't asked over and over.
+    if (_stall.update(stalled: isPlaying && isBuffering, now: DateTime.now())) {
+      _reconnect();
+      return;
     }
     _updateMarker(seconds);
     if (isPlaying && DateTime.now().difference(_lastReport) > const Duration(seconds: 10)) _report('playing');
@@ -583,7 +629,12 @@ class PlayerController extends ChangeNotifier {
     pausedBySleepTimer = false;
     _quietKey = null;
     noteActivity();
-    player.play();
+    final pausedAt = _pausedAt;
+    if (pausedAt != null && (_streamLost || DateTime.now().difference(pausedAt) > reconnectAfterPause)) {
+      _reconnect();
+    } else {
+      player.play();
+    }
     _updateBedtimeLook();
   }
 

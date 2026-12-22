@@ -131,6 +131,22 @@ void main() {
     await runner.run(Uri.parse('pillowcast://toggle'));
     await pumpUntil(tester, () => c.isPlaying, 'a toggle link');
 
+    // ---- Resuming after a long pause: Plex has dropped the stream by then, so it needs a new one
+    await pumpUntil(tester, () => !c.isBuffering, 'playing again');
+    c.pause();
+    await pumpUntil(tester, () => !c.isPlaying, 'pausing');
+    await tester.pump(const Duration(milliseconds: 600));
+    final pausedPosition = c.currentTime;
+    final opened = fake.count('/library/parts/2120/file.mp4');
+    final usualPause = PlayerController.reconnectAfterPause;
+    PlayerController.reconnectAfterPause = Duration.zero;
+    c.play();
+    PlayerController.reconnectAfterPause = usualPause;
+    await pumpUntil(tester, () => fake.count('/library/parts/2120/file.mp4') > opened, 'a new stream after a long pause');
+    await pumpUntil(tester, () => c.isPlaying && c.currentTime > pausedPosition + 0.5, 'playing on after a long pause', timeout: 30);
+    expect(c.currentTime, lessThan(pausedPosition + 10));
+    expect(c.errorMessage, isNull);
+
     // ---- Still watching?
     // Nobody has touched anything for a while…
     Activity.lastInput = DateTime.now().subtract(const Duration(minutes: 5));
