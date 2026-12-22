@@ -673,6 +673,8 @@ enum GoToSleep {
         var item: PlexItem?
         var minutes: Int
         var dims: Bool
+        /// How many shows the Sleep Mix has (for the summary).
+        var mixCount = 0
 
         var request: PlayRequest {
             var request: PlayRequest
@@ -697,8 +699,7 @@ enum GoToSleep {
                     parts.append(item.title)
                 }
             } else {
-                let count = SleepMix.shared.shows.count
-                parts.append("Your Sleep Mix (\(count) \(count == 1 ? "show" : "shows"))")
+                parts.append("Your Sleep Mix (\(mixCount) \(mixCount == 1 ? "show" : "shows"))")
             }
             parts.append(minutes > 0 ? "\(minutes)-minute sleep timer" : "no sleep timer")
             if dims { parts.append("screen dimmed") }
@@ -710,9 +711,11 @@ enum GoToSleep {
         UserDefaults.standard.object(forKey: Prefs.goToSleepMinutes) as? Int ?? 60
     }
 
+    @MainActor
     static func plan(continueItems: [PlexItem]) -> Plan? {
         let dims = UserDefaults.standard.bool(forKey: Prefs.goToSleepDims)
-        if !SleepMix.shared.shows.isEmpty { return Plan(item: nil, minutes: minutes, dims: dims) }
+        let mixCount = SleepMix.shared.shows.count
+        if mixCount > 0 { return Plan(item: nil, minutes: minutes, dims: dims, mixCount: mixCount) }
         guard let item = continueItems.first(where: \.isPlayable) else { return nil }
         return Plan(item: item, minutes: minutes, dims: dims)
     }
