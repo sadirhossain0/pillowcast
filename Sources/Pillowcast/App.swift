@@ -16,6 +16,7 @@ enum Prefs {
     static let sleepAction = "sleepEndAction"
     static let volume = "playerVolume"
     static let autoSkipIntro = "autoSkipIntro"
+    static let autoSkipCredits = "autoSkipCredits"
     static let stillWatching = "stillWatchingMinutes"
     static let bedtimeLook = "bedtimeLook"
     static let sleptThrough = "sleptThroughEpisodes"
@@ -53,7 +54,8 @@ enum Prefs {
             sleepFade: true,
             sleepAction: SleepTimer.EndAction.pause.rawValue,
             volume: 1.0,
-            autoSkipIntro: false,
+            autoSkipIntro: true,
+            autoSkipCredits: true,
             stillWatching: 60,
             bedtimeLook: true,
             sleptThrough: SleptThroughMode.ask.rawValue,

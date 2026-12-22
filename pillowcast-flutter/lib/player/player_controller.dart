@@ -38,6 +38,18 @@ class PlayerRegistry {
   }
 }
 
+enum AutoSkip { none, skip, toMarkerEnd }
+
+/// What to do on reaching an intro or credits by itself. Skipping credits can start the next episode,
+/// but only when it would have started anyway (autoplay, the Sleep Mix, or "after N episodes");
+/// otherwise it skips to the end of the credits and stops there.
+AutoSkip autoSkipAction(PlexMarker marker,
+    {required bool skipIntros, required bool skipCredits, required bool skipGoesToNext, required bool nextWouldPlay}) {
+  if (marker.isIntro) return skipIntros ? AutoSkip.skip : AutoSkip.none;
+  if (!marker.isCredits || !skipCredits) return AutoSkip.none;
+  return skipGoesToNext && !nextWouldPlay ? AutoSkip.toMarkerEnd : AutoSkip.skip;
+}
+
 /// Plays one video at a time from Plex, with the sleep timer and everything around falling asleep.
 class PlayerController extends ChangeNotifier {
   PlayerController(this.app, {Player? player}) : player = player ??
@@ -449,7 +461,20 @@ class PlayerController extends ChangeNotifier {
       activeMarker = marker;
       _notify();
     }
-    if (marker != null && marker.isIntro && isPlaying && Prefs.instance.getBool(Prefs.autoSkipIntro) && _autoSkipped.add(marker.id)) {
+    if (marker == null || !isPlaying || _autoSkipped.contains(marker.id)) return;
+    final action = autoSkipAction(
+      marker,
+      skipIntros: Prefs.instance.getBool(Prefs.autoSkipIntro),
+      skipCredits: Prefs.instance.getBool(Prefs.autoSkipCredits),
+      skipGoesToNext: markerSkipsToNextEpisode,
+      nextWouldPlay: autoplayNext || isSleepMix || sleepTimer.mode == SleepMode.endOfItem,
+    );
+    if (action == AutoSkip.none) return;
+    _autoSkipped.add(marker.id);
+    if (action == AutoSkip.toMarkerEnd) {
+      activeMarker = null;
+      seek(marker.end);
+    } else {
       skipMarker();
     }
   }

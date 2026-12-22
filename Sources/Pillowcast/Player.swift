@@ -719,11 +719,15 @@ final class PlayerController {
     private func updateMarker(at seconds: Double) {
         let marker = item?.markers.first { seconds >= $0.start && seconds < $0.end - 0.5 }
         if marker != activeMarker { activeMarker = marker }
-        if let marker, marker.isIntro, isPlaying,
-           UserDefaults.standard.bool(forKey: Prefs.autoSkipIntro),
-           !autoSkippedMarkers.contains(marker.id)
-        {
-            autoSkippedMarkers.insert(marker.id)
+        guard let marker, isPlaying, !autoSkippedMarkers.contains(marker.id) else { return }
+        let key = marker.isIntro ? Prefs.autoSkipIntro : (marker.isCredits ? Prefs.autoSkipCredits : nil)
+        guard let key, UserDefaults.standard.bool(forKey: key) else { return }
+        autoSkippedMarkers.insert(marker.id)
+        // Skipping credits can start the next episode, but only when it would have started anyway.
+        if marker.isCredits, markerSkipsToNextEpisode, !(autoplayNext || isSleepMix || sleepTimer.mode == .endOfItem) {
+            activeMarker = nil
+            seek(to: marker.end)
+        } else {
             skipMarker()
         }
     }

@@ -364,4 +364,28 @@ void main() {
       expect(Prefs.instance.getBool(Prefs.goToSleepDims), isFalse);
     });
   });
+
+  group('Auto-skip', () {
+    PlexMarker marker(String type) =>
+        PlexMarker.fromJson({'id': 1, 'type': type, 'startTimeOffset': 1000, 'endTimeOffset': 9000, 'final': type == 'credits'});
+
+    test('intros and credits skip by default', () {
+      expect(Prefs.instance.getBool(Prefs.autoSkipIntro), isTrue);
+      expect(Prefs.instance.getBool(Prefs.autoSkipCredits), isTrue);
+    });
+
+    test('intros', () {
+      final intro = marker('intro');
+      expect(autoSkipAction(intro, skipIntros: true, skipCredits: false, skipGoesToNext: false, nextWouldPlay: false), AutoSkip.skip);
+      expect(autoSkipAction(intro, skipIntros: false, skipCredits: true, skipGoesToNext: false, nextWouldPlay: true), AutoSkip.none);
+    });
+
+    test('credits go on to the next episode only when it would play anyway', () {
+      final credits = marker('credits');
+      expect(autoSkipAction(credits, skipIntros: true, skipCredits: true, skipGoesToNext: true, nextWouldPlay: true), AutoSkip.skip);
+      expect(autoSkipAction(credits, skipIntros: true, skipCredits: true, skipGoesToNext: true, nextWouldPlay: false), AutoSkip.toMarkerEnd);
+      expect(autoSkipAction(credits, skipIntros: true, skipCredits: true, skipGoesToNext: false, nextWouldPlay: false), AutoSkip.skip);
+      expect(autoSkipAction(credits, skipIntros: true, skipCredits: false, skipGoesToNext: true, nextWouldPlay: true), AutoSkip.none);
+    });
+  });
 }
