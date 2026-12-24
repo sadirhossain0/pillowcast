@@ -1,5 +1,6 @@
 package app.pillowcast.pillowcast
 
+import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.SystemClock
@@ -269,6 +270,8 @@ class AppTest {
         if (!ui.isTV) {
             // With the screen off or another app open, the sound plays on
             until("the playback service") { PlaybackService.isRunning }
+            onMain { Prefs.set(Prefs.AUTO_PIP, false) }
+            Thread.sleep(500)
             screen.moveToState(Lifecycle.State.CREATED)
             val left = onMain { player.currentTime }
             until("sound in the background") { player.isPlaying && player.currentTime > left + 2 }
@@ -278,6 +281,16 @@ class AppTest {
             until("playing from a headset") { player.isPlaying }
             screen.moveToState(Lifecycle.State.RESUMED)
             until("the picture back") { player.isPlaying && player.currentTime > left + 3 }
+
+            // Leaving for the home screen makes it a small window, and a link brings it back
+            onMain { Prefs.set(Prefs.AUTO_PIP, true) }
+            Thread.sleep(500)
+            lateinit var window: MainActivity
+            screen.onActivity { window = it }
+            instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            until("the small window") { window.isInPictureInPictureMode && player.isPlaying }
+            link("pillowcast://sleep?minutes=30")
+            until("the whole screen") { !window.isInPictureInPictureMode && player.isPlaying }
         }
 
         // Stop when this video ends

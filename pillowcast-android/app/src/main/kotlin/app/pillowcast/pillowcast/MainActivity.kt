@@ -129,6 +129,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(dark, dark)
         super.onCreate(savedInstanceState)
         lifecycleScope.launch { snapshotFlow { player }.collectLatest(::playerChanged) }
+        // Android opens the small window by itself on leaving, so it has to know beforehand whether to.
+        if (pipSupported) lifecycleScope.launch { snapshotFlow(::pipParams).collect { runCatching { setPictureInPictureParams(it) } } }
         setContent { Root(ui, inPip, ::enterPip.takeIf { pipSupported }) }
         if (savedInstanceState == null) openLink(intent)
     }
@@ -152,13 +154,12 @@ class MainActivity : ComponentActivity() {
         val bars = WindowCompat.getInsetsController(window, window.decorView)
         if (c == null) bars.show(WindowInsetsCompat.Type.systemBars()) else bars.hide(WindowInsetsCompat.Type.systemBars())
         bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        snapshotFlow { Triple(c?.isPlaying == true || c?.isBuffering == true && c.errorMessage == null, c?.isScreenDimmed == true, c?.videoSize) }.collect { (busy, dimmed, _) ->
+        snapshotFlow { (c?.isPlaying == true || c?.isBuffering == true && c.errorMessage == null) to (c?.isScreenDimmed == true) }.collect { (busy, dimmed) ->
             if (busy && !(c!!.pausedBySleepTimer)) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             window.attributes = window.attributes.apply {
                 screenBrightness = if (dimmed && !ui.isTV) 0.01f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
             }
-            if (pipSupported) runCatching { setPictureInPictureParams(pipParams()) }
         }
     }
 
