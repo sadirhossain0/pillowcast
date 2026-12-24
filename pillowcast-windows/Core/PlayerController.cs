@@ -502,6 +502,8 @@ public sealed class PlayerController : Model, IEngineListener
 
     public void Play()
     {
+        // Just woken from sleep: notice that first, or the next tick would pause it again.
+        Tick();
         if (Duration > 0 && CurrentTime >= Duration - 1) Seek(0);
         // Back within five minutes: you weren't asleep after all.
         if (LastDoze is { } doze && PausedBySleepTimer && SleepJournal.Shared.Find(doze.Id)?.Answered == false && Time.Now - doze.Date < 5 * 60_000)

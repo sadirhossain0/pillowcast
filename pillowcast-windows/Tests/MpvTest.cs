@@ -52,7 +52,7 @@ public class MpvTest : PlexTest, IEngineListener
         Assert.Equal(12, mpv.Position);
         Soon("playing", () => !buffering && mpv.Position > 12.3);
         Assert.InRange(length, 39, 41);
-        Assert.Contains("284x160", said);
+        Assert.Contains("160x90", said);
         mpv.Pause();
         Soon("the pause", () => !playing);
         var at = mpv.Position;

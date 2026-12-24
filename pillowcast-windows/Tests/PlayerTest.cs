@@ -129,6 +129,18 @@ public class PlayerTest : PlexTest
     }
 
     [Fact]
+    public void PlayPressedTheMomentTheComputerWakesIsntUndone()
+    {
+        Play("212");
+        Player.Pause();
+        Clock.Advance(TimeSpan.FromHours(8)); // Nothing runs meanwhile.
+        Player.Play();
+        Until("a new stream", () => Engine.Opened.Count == 2 && Player.IsPlaying);
+        Pass(2000);
+        Assert.True(Player.IsPlaying);
+    }
+
+    [Fact]
     public void AStreamThatStopsArrivingIsOpenedAgain()
     {
         Play("212");
