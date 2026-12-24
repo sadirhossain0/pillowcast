@@ -150,11 +150,11 @@ public sealed class FakeEngine : IEngine
 
     public void Seek(double seconds) => (at, since) = (seconds, Time.Ticks);
 
-    /// <summary>The stream stops arriving.</summary>
-    public void Stall()
+    /// <summary>The stream stops arriving. When <paramref name="silently"/>, the engine doesn't notice.</summary>
+    public void Stall(bool silently = false)
     {
         Settle(() => buffering = true);
-        Listener?.BufferingChanged(true);
+        if (!silently) Listener?.BufferingChanged(true);
     }
 
     public void End()

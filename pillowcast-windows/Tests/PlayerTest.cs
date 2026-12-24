@@ -155,12 +155,14 @@ public class PlayerTest : PlexTest
         Assert.True(Player.IsPlaying);
     }
 
-    [Fact]
-    public void AStreamThatStopsArrivingIsOpenedAgain()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStreamThatStopsArrivingIsOpenedAgain(bool silently)
     {
         Play("212");
         Pass(3000);
-        Engine.Stall();
+        Engine.Stall(silently);
         Until("a new stream", () => Engine.Opened.Count == 2);
         Until("playing on", () => !Player.IsBuffering && Player.CurrentTime > 15);
     }

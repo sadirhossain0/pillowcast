@@ -74,6 +74,7 @@ public sealed class PlayerController : Model, IEngineListener
     private long? pausedAt;
     private bool streamLost;
     private readonly StallWatch stall = new();
+    private double lastPosition;
     /// <summary>You or the sleep timer paused it, rather than the stream stopping.</summary>
     private bool pauseRequested;
     /// <summary>This stream has played, so if it fails, it's the connection and not the file.</summary>
@@ -419,7 +420,10 @@ public sealed class PlayerController : Model, IEngineListener
         }
         // A stream that has only just been lost says 0; your place is where it was.
         if (hasPlayed && !streamLost && !recovery.IsActive && Math.Abs(seconds - CurrentTime) > 0.05) CurrentTime = seconds;
-        if (stall.Update(IsPlaying && IsBuffering && !recovery.IsActive, now))
+        // The engine can also get stuck without knowing: it says it's playing, but the picture stands still.
+        var stuck = seconds == lastPosition;
+        lastPosition = seconds;
+        if (stall.Update(IsPlaying && (IsBuffering || stuck) && !recovery.IsActive, now))
         {
             Reconnect();
             return;
