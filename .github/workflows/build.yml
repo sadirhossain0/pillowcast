@@ -239,6 +239,12 @@ jobs:
         with:
           name: Pillowcast-android
           path: pillowcast-android/Pillowcast-android.apk
+      # The Android the tests run on comes from Maven Central too, but Gradle's cache doesn't include it.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('pillowcast-android/app/build.gradle.kts') }}
+          restore-keys: robolectric-
       - name: Test the rules, the player and every screen
         run: ./gradlew testDebugUnitTest
       - uses: actions/upload-artifact@v4
@@ -291,18 +297,11 @@ jobs:
       - name: Build the test app
         run: ./gradlew assembleDebug assembleDebugAndroidTest
         working-directory: pillowcast-android
+      - name: Start the emulator
+        timeout-minutes: 15
+        run: bash pillowcast-android/start-emulator.sh "system-images;android-${{ matrix.api-level }};${{ matrix.target }};x86_64" ${{ matrix.profile }}
       - name: Play video in the real app (${{ matrix.device }})
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: ${{ matrix.api-level }}
-          target: ${{ matrix.target }}
-          arch: x86_64
-          profile: ${{ matrix.profile }}
-          ram-size: 4096M
-          disk-size: 6000M
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: true
-          script: bash pillowcast-android/emulator-test.sh
+        run: bash pillowcast-android/emulator-test.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
