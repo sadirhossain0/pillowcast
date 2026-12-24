@@ -17,8 +17,10 @@ public sealed class HomeData : Model
     public async Task Load(AppModel app)
     {
         var mine = ++load;
-        var all = (await app.ConnectedServers.Gather(s => s.HomeHubs())).SelectMany(h => h).ToList();
-        if (mine != load) return;
+        var answers = await app.ConnectedServers.Gather(s => s.HomeHubs());
+        // Nobody answered, such as just after waking up: what's here is better than an empty page.
+        if (mine != load || (answers.Count == 0 && !IsLoading)) return;
+        var all = answers.SelectMany(h => h).ToList();
         ContinueWatching = [.. all.Where(h => h.IsContinueWatching).SelectMany(h => h.Items).DistinctBy(i => i.Id).OrderByDescending(i => i.LastViewedAt ?? 0)];
         Hubs = [.. all.Where(h => !h.IsContinueWatching && h.Items.Count > 0)];
         IsLoading = false;

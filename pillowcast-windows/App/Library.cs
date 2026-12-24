@@ -68,13 +68,20 @@ public sealed class LibraryData(PlexLibrary library) : Model
         }
     }
 
-    public async Task LoadCollections(AppModel app) => Collections = await (app.ServerById(library.ServerID)?.Collections(library.Key) ?? Task.FromResult<List<PlexItem>>([])).OrNull() ?? [];
+    public async Task LoadCollections(AppModel app) => Collections = await (app.ServerById(library.ServerID)?.Collections(library.Key) ?? Task.FromResult<List<PlexItem>>([])).OrNull() ?? Collections ?? [];
 }
 
 /// <summary>Something a page loads once and shows as a grid.</summary>
 public sealed class ListData : Model
 {
     public List<PlexItem>? Items { get => Get(field); set => Set(ref field, value); }
+
+    /// <summary>Keeps what's showing when nothing answers.</summary>
+    public async Task Load<A>(IEnumerable<A> from, Func<A, Task<List<PlexItem>>> work)
+    {
+        var answers = await from.Gather(work);
+        if (answers.Count > 0 || Items == null) Items = [.. answers.SelectMany(a => a)];
+    }
 }
 
 public sealed class SearchData : Model
@@ -223,8 +230,7 @@ public static class LibraryScreens
     {
         var app = ui.App;
         var data = entry.Kept(() => new ListData());
-        async Task Load() => data.Items = [.. (await app.ConnectedServers.Gather(s => s.Playlists())).SelectMany(p => p)];
-        When(() => _ = app.RefreshID, () => Load().Go());
+        When(() => _ = app.RefreshID, () => data.Load(app.ConnectedServers, s => s.Playlists()).Go());
         return PosterGrid(ui, Title("Playlists").Margin(0, 0, 0, 20), () => data.Items ?? [], () => data.Items switch
         {
             null => Status("Loading…", loading: true),
@@ -241,7 +247,10 @@ public static class LibraryScreens
         async Task Load()
         {
             if (app.ServerById(serverID) is { } server && role.TagID is { } tag)
-                data.Items = [.. (await app.Libraries.Where(l => l.ServerID == serverID).Gather(l => server.ItemsWithActor(l.Key, tag))).SelectMany(i => i).OrderByDescending(i => i.Year ?? 0)];
+            {
+                await data.Load(app.Libraries.Where(l => l.ServerID == serverID), l => server.ItemsWithActor(l.Key, tag));
+                data.Items = [.. data.Items!.OrderByDescending(i => i.Year ?? 0)];
+            }
             else data.Items ??= [];
         }
         When(() => _ = app.RefreshID, () => Load().Go());
