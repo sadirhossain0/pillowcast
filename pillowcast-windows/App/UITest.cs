@@ -67,6 +67,7 @@ internal static partial class UITest
     {
         app.Bootstrap().Go();
         window.ComeToFront();
+        await Until("the window", () => window.Root.XamlRoot != null);
 
         await See("Sign in with Plex");
         await Shot("01-sign-in");
