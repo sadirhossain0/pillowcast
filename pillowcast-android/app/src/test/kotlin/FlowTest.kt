@@ -188,6 +188,25 @@ class FlowTest : PlexTest() {
     }
 
     @Test
+    fun `signing out while still connecting stays signed out`() {
+        signIn()
+        for (message in listOf("Finding", "Connecting")) {
+            secrets.write("plex-user-token", FakePlex.ACCOUNT)
+            app = newApp()
+            app.bootstrap()
+            until(message, step = 0) { app.message.startsWith(message) }
+            app.signOut()
+            repeat(40) {
+                pass(50)
+                Thread.sleep(5)
+            }
+            assertEquals(Phase.SIGNED_OUT, app.phase)
+            assertNull(app.user)
+            assertTrue(app.servers.isEmpty())
+        }
+    }
+
+    @Test
     fun `signing out forgets the account`() {
         signIn()
         app.signOut()

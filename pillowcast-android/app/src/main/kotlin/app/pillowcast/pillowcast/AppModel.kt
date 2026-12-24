@@ -168,6 +168,7 @@ class AppModel(
 
     fun signOut() {
         pinPoll?.cancel()
+        session++
         closePlayer()
         secrets.delete(TOKEN)
         clearProfile()
@@ -181,14 +182,23 @@ class AppModel(
 
     // Servers
 
+    /** Counts sign-ins and profile switches: what was still being looked up for an earlier one is left alone. */
+    private var session = 0
+
     /** Finds the account's servers and connects to all at once. Opens as soon as the first answers. */
     suspend fun loadServers() {
         val token = token ?: return show(Phase.SIGNED_OUT)
+        val now = ++session
         show(Phase.LOADING, "Finding your Plex servers…")
         val resources = try {
             val account = scope.async { runCatching { PlexTV.user(token) }.getOrNull() }
-            PlexTV.resources(token).filter { it.isServer }.also { user = account.await() }
+            val found = PlexTV.resources(token).filter { it.isServer }
+            val someone = account.await()
+            if (now != session) return
+            user = someone
+            found
         } catch (e: PlexException) {
+            if (now != session) return
             if (e.status == 401 || e.status == 422) {
                 if (activeProfileUUID == null) return signOut()
                 clearProfile()
@@ -197,7 +207,10 @@ class AppModel(
             }
             return show(Phase.FAILED, "Couldn't reach plex.tv. ${e.message}")
         }
-        scope.launch { profiles = accountToken?.let { runCatching { PlexTV.homeUsers(it) }.getOrNull() }.orEmpty() }
+        scope.launch {
+            val found = accountToken?.let { runCatching { PlexTV.homeUsers(it) }.getOrNull() }.orEmpty()
+            if (now == session) profiles = found
+        }
 
         if (resources.isEmpty()) return show(Phase.FAILED, "No Plex Media Servers are linked to this account.")
         servers = resources.sortedWith(compareBy({ !it.owned }, { it.name.lowercase() })).map(::ServerState)
@@ -207,13 +220,14 @@ class AppModel(
         servers.map { state ->
             scope.launch {
                 connect(state, token, saved.optString(state.id))
-                state.connection?.let {
+                state.connection?.takeIf { now == session }?.let {
                     saved.put(state.id, it.baseURL)
                     if (phase == Phase.LOADING) show(Phase.READY)
                     refresh()
                 }
             }
         }.joinAll()
+        if (now != session) return
         Prefs.set(SERVER_URIS, saved.toString())
         if (connectedServers.isEmpty() && phase == Phase.LOADING) {
             show(Phase.FAILED, "Couldn't reach ${servers.joinToString(" and ") { it.name }}. ${servers.firstOrNull()?.error.orEmpty()}")
