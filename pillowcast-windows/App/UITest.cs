@@ -233,57 +233,70 @@ internal static partial class UITest
         {
             Player.Seek(3);
             Mouse(0.5, 0.5);
-            await Until("the pointer showing", () => PointerShows);
-            await Until("the pointer hiding", () => !PointerShows, 10);
+            await Task.Delay(500);
+            var arrow = PointerShape;
+            Log($"the pointer: {arrow}");
+            await Until("the pointer hiding", () => PointerShape != arrow, 10);
+            Log($"the pointer: {PointerShape}");
             Mouse(0.5, 0.45);
-            await Until("the pointer back", () => PointerShows, 10);
+            await Until("the pointer back", () => PointerShape == arrow, 10);
         });
 
         // Menus
-        Player.Seek(3);
-        Press(VirtualKey.T);
-        await See("Sleep in");
-        await Shot("15-sleep-timer");
-        await Click("30 min");
-        await Until("the timer", () => Player.SleepTimer is { Mode: SleepMode.Countdown, ChosenMinutes: 30 });
-        await Click("Audio and subtitles");
-        await Click("English (SRT)");
-        await Until("subtitles", () => Player.SelectedSubtitle == 3);
-        await Shot("16-subtitles");
-        await Click("Close");
-        await Click("More");
-        await See("Private viewing");
-        await Shot("17-more");
-        Press(VirtualKey.Escape);
-        await Until("Esc closing the menu", () => !Shows("Private viewing"));
-        Check(app.Player != null, "Esc closed only the menu");
+        await Part("the menus", async () =>
+        {
+            Player.Seek(3);
+            Press(VirtualKey.T);
+            await See("SLEEP IN");
+            await Shot("15-sleep-timer");
+            await Click("30 min");
+            await Until("the timer", () => Player.SleepTimer is { Mode: SleepMode.Countdown, ChosenMinutes: 30 });
+            await Click("Audio and subtitles");
+            await Click("English (SRT)");
+            await Until("subtitles", () => Player.SelectedSubtitle == 3);
+            await Shot("16-subtitles");
+            await Click("Close");
+            await Click("More");
+            await See("Private viewing");
+            await Shot("17-more");
+            Press(VirtualKey.Escape);
+            await Until("Esc closing the menu", () => !Shows("Private viewing"));
+            Check(app.Player != null, "Esc closed only the menu");
+        });
 
         // The last minutes
-        Player.Seek(3);
-        Player.SleepTimer.Start(1);
-        await See("+15 min");
-        for (var i = 0; i < 50; i++) Player.SleepTimer.Advance(1);
-        await Until("the bedtime look", () => Player.BedtimeLevel > 0.5);
-        await Task.Delay(1000);
-        await Shot("18-fading");
-        await Click("+15 min");
-        await Until("more time", () => Player.SleepTimer.Remaining > 800);
+        await Part("the last minutes", async () =>
+        {
+            Player.Seek(3);
+            Player.SleepTimer.Start(1);
+            await See("+15 min");
+            for (var i = 0; i < 50; i++) Player.SleepTimer.Advance(1);
+            await Until("the bedtime look", () => Player.BedtimeLevel > 0.5);
+            await Task.Delay(1000);
+            await Shot("18-fading");
+            await Click("+15 min");
+            await Until("more time", () => Player.SleepTimer.Remaining > 800);
+        });
 
         // On to the next one
-        Player.Seek(33);
-        await Until("episode 3", () => app.Player is { IsPlaying: true, IsBuffering: false } p && p.Item?.RatingKey == "213", 60);
-        await Until("episode 2 watched", () => fake.Scrobbled.Contains("212"));
+        await Part("the next episode", async () =>
+        {
+            Player.Seek(33);
+            await Until("episode 3", () => app.Player is { IsPlaying: true, IsBuffering: false } p && p.Item?.RatingKey == "213", 60);
+            await Until("episode 2 watched", () => fake.Scrobbled.Contains("212"));
 
-        // Sleeping when this one ends
-        app.Open("pillowcast://sleep?end").Go();
-        await Until("the end-of-video timer", () => Player.SleepTimer.Mode == SleepMode.EndOfItem);
-        Player.Seek(36);
-        await See("Sleep well");
-        await Shot("19-sleep-well");
-        Press(VirtualKey.Escape);
-        await Until("Esc closing the player", () => app.Player == null);
-        await See("Play Next Episode");
-        await Until("episode 3 watched", () => fake.Scrobbled.Contains("213"));
+            // Sleeping when this one ends
+            app.Open("pillowcast://sleep?end").Go();
+            await Until("the end-of-video timer", () => Player.SleepTimer.Mode == SleepMode.EndOfItem);
+            Player.Seek(36);
+            await See("Sleep well");
+            await Shot("19-sleep-well");
+            Press(VirtualKey.Escape);
+            await Until("Esc closing the player", () => app.Player == null);
+            await See("Play Next Episode");
+            await Until("episode 3 watched", () => fake.Scrobbled.Contains("213"));
+        });
+        app.ClosePlayer();
 
         // Closing and starting several, as fast as it goes
         for (var i = 0; i < 5; i++)
@@ -294,10 +307,13 @@ internal static partial class UITest
         }
 
         // Go to Sleep plays the Sleep Mix, with the screen dimmed
-        Press(VirtualKey.Escape);
-        await Click("Home");
-        await Click("Go to Sleep");
-        await Until("the Sleep Mix", () => app.Player is { IsSleepMix: true, IsPlaying: true, IsScreenDimmed: true } p && p.SleepTimer.ChosenMinutes == 60);
+        await Part("Go to Sleep", async () =>
+        {
+            Press(VirtualKey.Escape);
+            await Click("Home");
+            await Click("Go to Sleep");
+            await Until("the Sleep Mix", () => app.Player is { IsSleepMix: true, IsPlaying: true, IsScreenDimmed: true } p && p.SleepTimer.ChosenMinutes == 60);
+        });
         app.ClosePlayer();
 
         // A small window
@@ -398,12 +414,12 @@ internal static partial class UITest
     private struct Pointer { public int Size, Flags; public nint Shape; public int X, Y; }
     [LibraryImport("user32.dll")] private static partial int GetCursorInfo(ref Pointer pointer);
 
-    private static bool PointerShows
+    private static nint PointerShape
     {
         get
         {
             var pointer = new Pointer { Size = Marshal.SizeOf<Pointer>() };
-            return GetCursorInfo(ref pointer) != 0 && (pointer.Flags & 1) != 0 && pointer.Shape != 0;
+            return GetCursorInfo(ref pointer) != 0 && (pointer.Flags & 1) != 0 ? pointer.Shape : 0;
         }
     }
 

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.UI.Input;
 using WinRT;
 
 namespace Pillowcast;
@@ -39,6 +40,26 @@ internal static unsafe partial class Native
     /// <summary>Broadcasts "turn the monitor off", as a screen saver does.</summary>
     public static void TurnOffDisplay() => PostMessage(0xFFFF, 0x0112, 0xF170, 2);
     public static void Sleep() => Task.Run(() => SetSuspendState(0, 0, 0));
+
+    [LibraryImport("user32.dll")] private static partial nint CreateCursor(nint app, int x, int y, int width, int height, byte* and, byte* xor);
+
+    /// <summary>A pointer with nothing in it: WinUI has no "none".</summary>
+    public static readonly InputCursor NoPointer = MakeNoPointer();
+
+    private static InputCursor MakeNoPointer()
+    {
+        const int size = 32;
+        byte* keep = stackalloc byte[size * size / 8], flip = stackalloc byte[size * size / 8];
+        new Span<byte>(keep, size * size / 8).Fill(0xFF);
+        new Span<byte>(flip, size * size / 8).Clear();
+        var empty = CreateCursor(0, 0, 0, size, size, keep, flip);
+        // IInputCursorStaticsInterop.CreateFromHCursor, the first after IInspectable's six.
+        using var statics = WinRT.ActivationFactory.Get("Microsoft.UI.Input.InputCursor", new Guid("ac6f5065-90c4-46ce-beb7-05e138e54117"));
+        nint made = 0;
+        Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, nint, nint*, int>)(*(void***)statics.ThisPtr)[6])(statics.ThisPtr, empty, &made));
+        try { return InputCursor.FromAbi(made); }
+        finally { Marshal.Release(made); }
+    }
 
     /// <summary>Has Windows look again at which pointer to show, without waiting for the mouse to move.</summary>
     public static void RefreshPointer()
