@@ -1,15 +1,62 @@
 import AppKit
+import Observation
 import SwiftUI
 
+/// How the app is laid out and coloured, chosen in Settings. The same three as on Windows and Android.
+enum Look: String, CaseIterable, Identifiable {
+    case sidebar, topTen, ember
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .sidebar: "Sidebar"
+        case .topTen: "Top 10"
+        case .ember: "Ember"
+        }
+    }
+
+    fileprivate var colors: (accent: Int, deep: Int, glow: Int, background: Int, surface: Int, bar: Int) {
+        switch self {
+        case .sidebar: (0x7FD1C7, 0x2F8F88, 0x9BE3C8, 0x1B2024, 0x232A2F, 0x14181B)
+        case .topTen: (0xFFC062, 0xB9741A, 0xFFD894, 0x0A0B0E, 0x191B21, 0x111318)
+        case .ember: (0xFF9466, 0xB64A20, 0xFFB487, 0x1A0F0E, 0x2C1B18, 0x251614)
+        }
+    }
+}
+
+/// The look in use. Views that read a `Theme` colour are drawn again when it changes.
+@Observable
+final class LookStore {
+    static let shared = LookStore()
+
+    var look = Look(rawValue: UserDefaults.standard.string(forKey: Prefs.look) ?? "") ?? .sidebar {
+        didSet { UserDefaults.standard.set(look.rawValue, forKey: Prefs.look) }
+    }
+}
+
 enum Theme {
-    static let accent = Color(red: 0.66, green: 0.60, blue: 1.0)
-    static let accentDeep = Color(red: 0.42, green: 0.33, blue: 0.95)
-    static let glow = Color(red: 0.49, green: 0.66, blue: 1.0)
-    static let background = Color(red: 0.055, green: 0.051, blue: 0.09)
+    static var look: Look { LookStore.shared.look }
+    static var accent: Color { color(look.colors.accent) }
+    static var accentDeep: Color { color(look.colors.deep) }
+    static var glow: Color { color(look.colors.glow) }
+    static var background: Color { color(look.colors.background) }
+    static var surface: Color { color(look.colors.surface) }
+    /// The sidebar, or the bar along the top.
+    static var bar: Color { color(look.colors.bar) }
     static let card = Color.white.opacity(0.06)
-    static let accentGradient = LinearGradient(
-        colors: [accent, glow], startPoint: .topLeading, endPoint: .bottomTrailing
-    )
+    static var accentGradient: LinearGradient {
+        LinearGradient(colors: [accent, glow], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    private static func color(_ hex: Int) -> Color {
+        Color(
+            red: Double((hex >> 16) & 0xFF) / 255,
+            green: Double((hex >> 8) & 0xFF) / 255,
+            blue: Double(hex & 0xFF) / 255
+        )
+    }
+
     /// Most movement in the app: quick to start, settles without a wobble.
     static let spring = Animation.spring(response: 0.42, dampingFraction: 0.82)
     /// Hover reactions: a little snappier and bouncier.
@@ -238,7 +285,7 @@ struct AppMark: View {
     }
 }
 
-/// The dark violet sky behind the sign-in and status screens, with slowly drifting light.
+/// The dark sky behind the sign-in and status screens, with slowly drifting light.
 struct NightBackdrop: View {
     @ViewState private var drift = false
 
@@ -246,7 +293,7 @@ struct NightBackdrop: View {
         ZStack {
             Theme.background
             RadialGradient(
-                colors: [Color(red: 0.26, green: 0.19, blue: 0.55).opacity(0.8), .clear],
+                colors: [Theme.accentDeep.opacity(0.35), .clear],
                 center: drift ? UnitPoint(x: 0.35, y: 0.05) : UnitPoint(x: 0.65, y: 0.0),
                 startRadius: 0, endRadius: 700
             )
