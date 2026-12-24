@@ -6,6 +6,9 @@ image=$1 device=$2
 tools=$ANDROID_HOME/cmdline-tools/latest/bin
 adb=$ANDROID_HOME/platform-tools/adb
 log=${RUNNER_TEMP:-/tmp}/emulator.log
+# avdmanager and the emulator don't agree on where devices live unless they're told.
+export ANDROID_AVD_HOME=$HOME/.android/avd
+mkdir -p "$ANDROID_AVD_HOME"
 
 yes | "$tools/sdkmanager" --licenses > /dev/null
 for try in 1 2 3; do
@@ -15,9 +18,7 @@ for try in 1 2 3; do
 done
 
 echo no | "$tools/avdmanager" create avd --force -n test --package "$image" --device "$device" || exit 1
-avd=${ANDROID_AVD_HOME:-${ANDROID_USER_HOME:-$HOME/.android}/avd}/test.avd
-[ -d "$avd" ] || avd=${XDG_CONFIG_HOME:-$HOME/.config}/.android/avd/test.avd
-printf 'hw.cpu.ncore=2\nhw.ramSize=4096M\ndisk.dataPartition.size=6000M\n' >> "$avd/config.ini" || exit 1
+printf 'hw.cpu.ncore=2\nhw.ramSize=4096M\ndisk.dataPartition.size=6000M\n' >> "$ANDROID_AVD_HOME/test.avd/config.ini" || exit 1
 
 nohup "$ANDROID_HOME/emulator/emulator" -port 5554 -avd test -no-window -gpu swiftshader_indirect -noaudio \
   -no-boot-anim -no-snapshot -camera-back none > "$log" 2>&1 &
