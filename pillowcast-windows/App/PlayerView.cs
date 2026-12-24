@@ -70,6 +70,11 @@ public sealed class PlayerView
         root.PreviewKeyDown += (_, e) => e.Handled = Key(e.Key);
         root.CharacterReceived += (_, e) => e.Handled = Character(e.Character);
         root.Loaded += (_, _) => TakeFocus();
+        // The shortcuts need the keyboard to be somewhere in here.
+        root.LosingFocus += (_, e) =>
+        {
+            if (e.NewFocusedElement == null || e.NewFocusedElement is ScrollViewer s && !IsInside(s)) e.TrySetNewFocusedElement(root);
+        };
         new Effect(() => Native.HideCursor(!ShowsControls && panel.Value == null && !modes.IsMini && c.ErrorMessage == null && c.StillWatchingLeft == null));
         // The subtitles move up to make room.
         new Effect(() => (c.Engine as MpvEngine)?.Set("sub-pos", ShowsControls && !modes.IsMini ? "86" : "100"));
@@ -82,6 +87,12 @@ public sealed class PlayerView
             Native.HideCursor(false);
             Effect.Untracked(modes.LeavePlayer);
         });
+    }
+
+    private bool IsInside(DependencyObject? element)
+    {
+        while (element != null && element != root) element = VisualTreeHelper.GetParent(element);
+        return element != null;
     }
 
     private void TakeFocus() => root.Focus(FocusState.Programmatic);
@@ -134,6 +145,8 @@ public sealed class PlayerView
         surface.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(surface).Properties.IsLeftButtonPressed) return;
+            // Otherwise Windows gives the keyboard to whatever is behind this, and the shortcuts stop.
+            e.Handled = true;
             (pressed, moved) = (surface.CapturePointer(e.Pointer), false);
             if (modes.IsMini) modes.Grab();
         };
@@ -143,6 +156,7 @@ public sealed class PlayerView
         };
         surface.PointerReleased += (_, e) =>
         {
+            e.Handled = true;
             surface.ReleasePointerCapture(e.Pointer);
             modes.LetGo();
             if (pressed && !moved) Clicked();

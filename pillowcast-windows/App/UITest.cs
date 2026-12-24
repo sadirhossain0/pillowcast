@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Pillowcast.Tests;
 using Windows.Graphics.Imaging;
@@ -57,6 +58,7 @@ internal static partial class UITest
             await Shot("failed");
             Log($"FAILED {e}\n{app.Phase} {app.Message}\npages {string.Join(", ", window.Ui.Stack.Select(s => s.Page.Key))}");
             if (app.Player is { } p) Log($"player: {p.Item?.RatingKey} at {p.CurrentTime} of {p.Duration}, playing {p.IsPlaying}, buffering {p.IsBuffering}, error {p.ErrorMessage}");
+            Log($"keyboard: {FocusManager.GetFocusedElement(window.Root.XamlRoot)}, in front: {GetForegroundWindow() == window.Modes.Handle}");
             Log($"on screen: {string.Join(" | ", All().Select(Name).Where(n => n.Length > 0).Distinct())}");
             Log(string.Join("\n", fake.Requests.TakeLast(15)));
         }
