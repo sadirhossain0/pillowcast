@@ -240,7 +240,22 @@ internal static partial class UITest
             await Task.Delay(500);
             var arrow = PointerShape;
             Log($"the pointer: {arrow}");
-            await Until("the pointer hiding", () => PointerShape != arrow, 10);
+            try { await Until("the pointer hiding", () => PointerShape != arrow, 6); }
+            catch (TimeoutException)
+            {
+                // What would work, for the log.
+                Native.HidePointer();
+                Log($"told again: {PointerShape}");
+                await Task.Delay(300);
+                Log($"a little later: {PointerShape}");
+                Mouse(0.5, 0.5, really: false);
+                await Task.Delay(300);
+                Log($"moved without input: {PointerShape}");
+                mouse_event(1, 1, 0, 0, 0);
+                await Task.Delay(300);
+                Log($"moved with input: {PointerShape}");
+                throw;
+            }
             Log($"the pointer: {PointerShape}");
             Mouse(0.5, 0.45);
             await Until("the pointer back", () => PointerShape == arrow, 10);
@@ -427,11 +442,11 @@ internal static partial class UITest
         }
     }
 
-    private static void Mouse(double x, double y)
+    private static void Mouse(double x, double y, bool really = true)
     {
         var (at, size) = (window.AppWindow.Position, window.AppWindow.Size);
         _ = SetCursorPos(at.X + (int)(size.Width * x), at.Y + (int)(size.Height * y));
-        mouse_event(1, 1, 1, 0, 0);
+        if (really) mouse_event(1, 1, 1, 0, 0);
     }
 
     private static void ClickMouse()

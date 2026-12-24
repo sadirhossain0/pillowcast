@@ -19,7 +19,7 @@ internal static unsafe partial class Native
     [LibraryImport("powrprof.dll")] private static partial byte SetSuspendState(byte hibernate, byte force, byte noWake);
     [LibraryImport("user32.dll")] public static partial uint GetDpiForWindow(nint window);
     [LibraryImport("user32.dll")] public static partial int GetCursorPos(out Point point);
-    [LibraryImport("user32.dll")] private static partial int SetCursorPos(int x, int y);
+    [LibraryImport("user32.dll")] private static partial nint SetCursor(nint pointer);
     [LibraryImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static partial nint GetWindowLong(nint window, int index);
     [LibraryImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static partial nint SetWindowLong(nint window, int index, nint value);
     [LibraryImport("user32.dll")] private static partial int SetLayeredWindowAttributes(nint window, uint colour, byte alpha, uint flags);
@@ -52,7 +52,7 @@ internal static unsafe partial class Native
         byte* keep = stackalloc byte[size * size / 8], flip = stackalloc byte[size * size / 8];
         new Span<byte>(keep, size * size / 8).Fill(0xFF);
         new Span<byte>(flip, size * size / 8).Clear();
-        var empty = CreateCursor(0, 0, 0, size, size, keep, flip);
+        empty = CreateCursor(0, 0, 0, size, size, keep, flip);
         // IInputCursorStaticsInterop.CreateFromHCursor, the first after IInspectable's six.
         using var statics = WinRT.ActivationFactory.Get("Microsoft.UI.Input.InputCursor", new Guid("ac6f5065-90c4-46ce-beb7-05e138e54117"));
         nint made = 0;
@@ -61,14 +61,14 @@ internal static unsafe partial class Native
         finally { Marshal.Release(made); }
     }
 
-    /// <summary>Moves the mouse by one pixel: only then does Windows look again at which pointer to show.</summary>
-    public static void RefreshPointer()
+    /// <summary>Takes the pointer away now. WinUI only looks at which one to show when the mouse moves.</summary>
+    public static void HidePointer()
     {
-        nudge = -nudge;
-        if (GetCursorPos(out var at) != 0) SetCursorPos(at.X + nudge, at.Y);
+        _ = NoPointer;
+        SetCursor(empty);
     }
 
-    private static int nudge = 1;
+    private static nint empty;
 
     public static void DarkTitleBar(nint window)
     {

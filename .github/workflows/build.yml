@@ -201,6 +201,7 @@ jobs:
           }
       - name: Build
         # A release tag (v1.2.3) sets the version that the updater compares.
+        if: ${{ !cancelled() }}
         run: |
           $version = if ($env:RELEASE_TAG) { "-p:Version=$($env:RELEASE_TAG.TrimStart('v'))" }
           dotnet publish App -c Release -o "$env:RUNNER_TEMP/app" $version
@@ -209,6 +210,7 @@ jobs:
           Compress-Archive -Path "$env:RUNNER_TEMP/app/*" -DestinationPath Pillowcast-windows.zip
           Get-Item Pillowcast-windows.zip | Format-List Name, Length
       - name: The app that ships starts
+        if: ${{ !cancelled() }}
         run: |
           Expand-Archive Pillowcast-windows.zip "$env:RUNNER_TEMP/unzipped"
           $app = Start-Process "$env:RUNNER_TEMP/unzipped/pillowcast.exe" -PassThru

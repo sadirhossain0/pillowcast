@@ -91,6 +91,12 @@ public class PlayerTest : PlexTest
         NextIsKnown();
         Engine.End();
         Until("the countdown", () => Player.UpNextSecondsLeft != null);
+        // Back for another look at the ending.
+        Player.Skip(-10);
+        Assert.Null(Player.UpNextSecondsLeft);
+        Pass(5000);
+        Engine.End();
+        Until("the countdown again", () => Player.UpNextSecondsLeft != null);
         Player.CancelUpNext();
         Pass(12_000);
         Assert.Equal("212", Player.Item?.RatingKey);

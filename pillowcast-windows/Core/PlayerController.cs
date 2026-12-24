@@ -565,6 +565,8 @@ public sealed class PlayerController : Model, IEngineListener
 
     public void Seek(double seconds)
     {
+        // Back to the ending, or to the start again: you're not done with this one.
+        CancelUpNext();
         CurrentTime = Math.Clamp(seconds, 0, Duration > 1 ? Duration - 1 : Math.Max(seconds, 0));
         startedFrom = CurrentTime;
         Engine.Seek(CurrentTime);

@@ -656,8 +656,7 @@ public sealed class PlayerView
 }
 
 /// <summary>
-/// Whether someone moved the mouse. Windows also says so when something moves under a mouse that's still, and when the
-/// pointer is hidden (see RefreshPointer).
+/// Whether someone moved the mouse. Windows also says so when something moves under a mouse that's still.
 /// </summary>
 public sealed class MouseWatch
 {
@@ -681,7 +680,7 @@ public sealed partial class Stage : Grid
         if (hide == hidden) return;
         hidden = hide;
         ProtectedCursor = hide ? Native.NoPointer : InputSystemCursor.Create(InputSystemCursorShape.Arrow);
-        Native.RefreshPointer();
+        if (hide) Native.HidePointer();
     }
 }
 
