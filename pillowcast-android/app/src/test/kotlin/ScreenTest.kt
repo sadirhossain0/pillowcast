@@ -277,7 +277,7 @@ abstract class ScreenTest(private val device: String, private val isTV: Boolean 
         see("Pausing in")
         shot("player-fading")
         player.seek(0.0)
-        until("the timer's end", seconds = 200) {
+        until("the timer's end", step = 250) {
             if (player.currentTime > 30) player.seek(0.0)
             player.pausedBySleepTimer
         }

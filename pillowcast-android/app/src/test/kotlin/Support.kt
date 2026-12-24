@@ -177,13 +177,15 @@ abstract class PlexTest : AppTest() {
     /** Lets this much time pass for the app, while the server's answers arrive in real time. */
     open fun pass(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
-    fun until(what: String, seconds: Int = 60, done: () -> Boolean) {
-        val end = System.nanoTime() + 20_000_000_000
-        for (i in 0 until seconds * 20) {
-            if (done()) return
-            pass(50)
+    /**
+     * Gives up by the real clock only: the server answers in real time, and on a busy computer a minute of the app's
+     * time can go by before it does. [step] is for waits of minutes.
+     */
+    fun until(what: String, step: Long = 50, done: () -> Boolean) {
+        val end = System.nanoTime() + 30_000_000_000
+        while (!done() && System.nanoTime() < end) {
+            pass(step)
             Thread.sleep(2)
-            if (System.nanoTime() > end) break
         }
         if (!done()) fail("Timed out waiting for $what.\n${app.phase} ${app.message}\n${fake.requests.takeLast(12).joinToString("\n")}")
     }

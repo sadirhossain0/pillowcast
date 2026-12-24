@@ -64,7 +64,11 @@ class PlaybackService : Service() {
 
         fun stop(context: Context) {
             pending = null
-            if (instance != null) context.stopService(Intent(context, PlaybackService::class.java))
+            // One that hasn't shown its notification yet stops itself once it has: Android ends an app that skips that.
+            if (instance?.started != true) return
+            // From here on it's going away, so the next update starts a new one.
+            instance = null
+            context.stopService(Intent(context, PlaybackService::class.java))
         }
     }
 
@@ -101,6 +105,7 @@ class PlaybackService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        instance = this
         intent?.getStringExtra(EXTRA_ACTION)?.let { send(it) }
         pending?.let {
             pending = null
@@ -109,7 +114,8 @@ class PlaybackService : Service() {
         if (!started) {
             // Stopped before it got going. Android still insists on seeing the notification first.
             apply(state)
-            stopSelf()
+            // Unless another start is already on its way.
+            if (stopSelfResult(startId)) instance = null
         }
         return START_NOT_STICKY
     }
@@ -117,11 +123,12 @@ class PlaybackService : Service() {
     // Swiping Pillowcast away from recent apps ends playback.
     override fun onTaskRemoved(rootIntent: Intent?) {
         send("pause")
+        instance = null
         stopSelf()
     }
 
     override fun onDestroy() {
-        instance = null
+        if (instance === this) instance = null
         holdLocks(false)
         session.isActive = false
         session.release()

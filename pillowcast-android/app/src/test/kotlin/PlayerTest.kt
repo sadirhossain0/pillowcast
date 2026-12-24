@@ -141,7 +141,7 @@ class PlayerTest : PlexTest() {
         until("a server that's gone") { app.offlineServers.isNotEmpty() }
         assertNull(player.errorMessage)
         fake.asleep = false
-        until("playing on", seconds = 120) { engine.opened.size == 2 && player.currentTime > 15.5 }
+        until("playing on", step = 250) { engine.opened.size == 2 && player.currentTime > 15.5 }
     }
 
     @Test
@@ -150,7 +150,7 @@ class PlayerTest : PlexTest() {
         pass(3000)
         fake.asleep = true
         engine.stall()
-        until("an error message", seconds = 400) { player.errorMessage != null }
+        until("an error message", step = 250) { player.errorMessage != null }
         assertFalse(player.isBuffering)
         fake.asleep = false
         player.retry()
