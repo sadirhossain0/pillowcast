@@ -92,7 +92,7 @@ public static class HomeScreen
     /// <summary>Posters with their place beside them, partly behind.</summary>
     private static FrameworkElement TopTen(Ui ui, List<PlexItem> items) => Shelf($"Your Top {items.Count}", items, 134 * 1.5 + ItemCards.TitlesHeight, ui.Padding, (item, i) =>
     {
-        var number = new Grid { VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, -22, 0, 0) }.Named($"Number {i + 1}");
+        var number = new Grid { VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 40, 0, 0) }.Named($"Number {i + 1}");
         TextBlock Digits(double x, double y, Windows.UI.Color color) => new()
         {
             Text = $"{i + 1}", FontFamily = Theme.Bebas, FontSize = 220, LineHeight = 220, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, CharacterSpacing = i >= 9 ? -45 : 0,

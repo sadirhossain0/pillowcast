@@ -84,7 +84,7 @@ public static class Dialogs
         foreach (var profile in app.Profiles)
         {
             var active = profile.Uuid == app.ActiveProfile?.Uuid;
-            var picture = new Border { Child = Picture(profile.Thumb, 40, Label(profile.Title.Length > 0 ? profile.Title[..1] : "", 30).Middle()), Padding = new(3), CornerRadius = new(43), Width = 86, Height = 86, Background = (active ? Look.Current.Accent : Theme.Clear).Brush() };
+            var picture = new Border { Child = Picture(profile.Thumb, 40, new Border { Background = Look.Current.Accent.Fade(0.22).Brush(), Child = Label(profile.Title.Length > 0 ? profile.Title[..1] : "", 30).Middle() }), Padding = new(3), CornerRadius = new(43), Width = 86, Height = 86, Background = (active ? Look.Current.Accent : Theme.Clear).Brush() };
             people.Children.Add(Press(Column(8, picture, Row(5, profile.IsProtected ? Icon(Icons.Lock, 12, Theme.Subtle).Named("Needs a PIN") : null, Label(profile.Title, 14, lines: 1)).With(r => r.HorizontalAlignment = HorizontalAlignment.Center)),
                 profile.Title, () => SwitchTo(ui, profile), 12, grow: 1.04).With(b => b.Width = 100));
         }

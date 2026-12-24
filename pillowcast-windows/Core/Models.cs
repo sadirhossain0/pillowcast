@@ -260,6 +260,9 @@ public record PlexItem
         _ => Title,
     };
 
+    /// <summary>What a screen reader calls the card: one show's seasons and episodes have to sound different.</summary>
+    public string CardName => Type is "season" or "episode" && CardTitle != Title ? $"{CardTitle}, {CardSubtitle}" : CardTitle;
+
     public string CardSubtitle => Type switch
     {
         "episode" => $"{EpisodeCode} — {Title}",

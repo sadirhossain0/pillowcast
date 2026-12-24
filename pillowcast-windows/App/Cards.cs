@@ -36,7 +36,7 @@ public static class ItemCards
             picture.Children.Add(new Border { Background = Look.Current.Gradient, CornerRadius = new(10), Padding = new(7, 1, 7, 2), Child = Label($"{unwatched}", 11, Theme.Black, Theme.Bold) }.At(HorizontalAlignment.Right, VerticalAlignment.Top).Margin(6, 6, 6, 6));
         else if (!item.IsWatched && item.IsPlayable && item.Progress == null)
             picture.Children.Add(new Border { Background = Look.Current.Gradient, CornerRadius = new(5), Width = 10, Height = 10 }.At(HorizontalAlignment.Right, VerticalAlignment.Top).Margin(7, 7, 7, 7));
-        return Press(WithTitles(Shape.Poster(picture), item.CardTitle, item.CardSubtitle), item.CardTitle, () => ui.Open(item), 11, grow: 1.04)
+        return Press(WithTitles(Shape.Poster(picture), item.CardTitle, item.CardSubtitle), item.CardName, () => ui.Open(item), 11, grow: 1.04)
             .OpenOnRightClick(item.CanBeManaged() && server is { Owned: true } ? () => ui.ShowManageItem(item) : null);
     }
 
@@ -47,7 +47,7 @@ public static class ItemCards
         if (item.Progress is { } progress) picture.Children.Add(ProgressLine(progress));
         if (item is { IsWatched: true, IsEpisode: true })
             picture.Children.Add(Box(Icon(Icons.Check, 11, Look.Current.Accent), Theme.Argb(0xAA000000), 11, 5, 5).At(HorizontalAlignment.Right, VerticalAlignment.Top).Margin(6, 6, 6, 6));
-        return Press(WithTitles(Shape.Wide(picture), item.CardTitle, subtitle ?? item.RemainingText ?? item.CardSubtitle), item.CardTitle, click, 11, grow: 1.03).With(b => b.Width = width).OpenOnRightClick(menu);
+        return Press(WithTitles(Shape.Wide(picture), item.CardTitle, subtitle ?? item.RemainingText ?? item.CardSubtitle), item.CardName, click, 11, grow: 1.03).With(b => b.Width = width).OpenOnRightClick(menu);
     }
 
     public static FrameworkElement PosterShelf(Ui ui, string title, IReadOnlyList<PlexItem> items) =>

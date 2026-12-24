@@ -88,6 +88,9 @@ internal static partial class UITest
             Prefs.Set(Prefs.Look, look.Key);
             await See(look == Look.TopTen ? "Your Top 3" : "Continue Watching");
             if (look != Look.Sidebar) await Shot($"03-home-{look.Key}");
+            if (look != Look.TopTen) continue;
+            ((UIElement)await See("Recently Added TV")).StartBringIntoView(new() { AnimationDesired = false });
+            await Shot("03-home-topTen-lower");
         }
 
         // The other main pages
@@ -146,7 +149,7 @@ internal static partial class UITest
         await Shot("10-edit");
         await Click("Save");
         await See("Very quiet indeed.");
-        await Click("Season 1");
+        await Click("Sleepy Hollow Lane, Season 1");
         await See("S1 · E2 Crickets");
         await Shot("11-season");
         Press(VirtualKey.Escape);
