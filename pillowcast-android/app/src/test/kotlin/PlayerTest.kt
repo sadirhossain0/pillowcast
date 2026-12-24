@@ -136,6 +136,10 @@ class PlayerTest : PlexTest() {
         engine.stall()
         until("a new stream") { engine.opened.size == 2 }
         until("playing on") { !player.isBuffering && player.currentTime > 15 }
+        // And when the player itself doesn't notice.
+        engine.stall(silently = true)
+        until("another new stream") { engine.opened.size == 3 }
+        until("playing on") { !player.isBuffering && player.currentTime > 16 }
     }
 
     @Test

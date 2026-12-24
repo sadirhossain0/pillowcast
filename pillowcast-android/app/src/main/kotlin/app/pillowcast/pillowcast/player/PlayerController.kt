@@ -156,6 +156,7 @@ class PlayerController(private val app: AppModel, val engine: Engine, private va
     private var pausedAt: Long? = null
     private var streamLost = false
     private val stall = StallWatch()
+    private var lastPosition = 0.0
 
     /** You, Android or the sleep timer paused it, rather than the stream stopping. */
     private var pauseRequested = false
@@ -486,7 +487,10 @@ class PlayerController(private val app: AppModel, val engine: Engine, private va
         }
         // A stream that has only just been lost says 0; your place is where it was.
         if (hasPlayed && !streamLost && !recovery.isActive && abs(seconds - currentTime) > 0.05) currentTime = seconds
-        if (stall.update(isPlaying && isBuffering && !recovery.isActive, now)) return reconnect()
+        // The player can also get stuck without knowing: it says it's playing, but the picture stands still.
+        val stuck = seconds == lastPosition
+        lastPosition = seconds
+        if (stall.update(isPlaying && (isBuffering || stuck) && !recovery.isActive, now)) return reconnect()
         updateMarker()
         if (isPlaying) {
             if (now - lastReport > 10_000) report("playing")

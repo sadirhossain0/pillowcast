@@ -117,9 +117,9 @@ class FakeEngine : Engine {
     }
 
     /** The stream stops arriving. */
-    fun stall() {
+    fun stall(silently: Boolean = false) {
         settle { buffering = true }
-        listener?.bufferingChanged(true)
+        if (!silently) listener?.bufferingChanged(true)
     }
 
     fun end() {
