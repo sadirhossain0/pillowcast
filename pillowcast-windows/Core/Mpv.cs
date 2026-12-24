@@ -66,6 +66,9 @@ public sealed unsafe partial class MpvEngine : IEngine
     private bool loaded, paused, starting, waitingForCache, seeking;
     private bool saidPlaying, saidBuffering = true;
     private Subtitle wanted = new Subtitle.Off();
+    /// <summary>What played to its end. mpv closes it then, so going back into it has to open it again.</summary>
+    private Stream? finished;
+    private Stream? current;
     private string lastProblem = "";
 
     public IEngineListener? Listener { get; set; }
@@ -133,11 +136,15 @@ public sealed unsafe partial class MpvEngine : IEngine
 
     // IEngine
 
-    public void Open(Stream stream)
+    public void Open(Stream stream) => Open(stream, false);
+
+    private void Open(Stream stream, bool pausedAtFirst)
     {
+        current = stream;
+        finished = null;
         starting = true;
         loaded = false;
-        paused = false;
+        paused = pausedAtFirst;
         waitingForCache = seeking = false;
         openSubtitle = null;
         wanted = stream.Subtitle;
@@ -147,7 +154,7 @@ public sealed unsafe partial class MpvEngine : IEngine
         Set("start", stream.Start > 0 ? stream.Start.ToString("0.###", CultureInfo.InvariantCulture) : "none");
         Set("aid", stream.Audio is { } a ? $"{a + 1}" : "auto");
         Set("sid", stream.Subtitle is Subtitle.Inside(var s) ? $"{s + 1}" : "no");
-        Set("pause", "no");
+        Set("pause", paused ? "yes" : "no");
         Command("loadfile", stream.Url, "replace");
         Tell();
     }
@@ -156,6 +163,8 @@ public sealed unsafe partial class MpvEngine : IEngine
     {
         Set("aid", audio is { } a ? $"{a + 1}" : "auto");
         wanted = subtitle;
+        if (current != null) current = current with { Audio = audio };
+        if (finished != null) finished = current;
         if (loaded) ChooseSubtitle();
     }
 
@@ -190,6 +199,7 @@ public sealed unsafe partial class MpvEngine : IEngine
         Volatile.Write(ref position, seconds);
         if (loaded) Command("seek", seconds.ToString("0.###", CultureInfo.InvariantCulture), "absolute");
         else if (starting) Set("start", seconds);
+        else if (finished != null) Open(finished with { Start = seconds, Subtitle = wanted }, paused);
     }
 
     public void SetSpeed(double speed) => Set("speed", speed);
@@ -308,13 +318,14 @@ public sealed unsafe partial class MpvEngine : IEngine
         SwapChainChanged(chain);
     }
 
-    private void FileEnded(bool finished, int error, string problem)
+    private void FileEnded(bool toTheEnd, int error, string problem)
     {
         // The file before this one.
-        if (starting && !loaded && finished) return;
+        if (starting && !loaded && toTheEnd) return;
         loaded = false;
         starting = false;
-        if (finished) Listener?.Ended();
+        finished = toTheEnd ? current : null;
+        if (toTheEnd) Listener?.Ended();
         // -13: it couldn't be opened at all, which is nearly always the network or the server.
         else Listener?.Failed(problem.Length > 0 ? problem : Describe(error), connection: error == -13);
         Tell();

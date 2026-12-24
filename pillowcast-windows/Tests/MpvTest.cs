@@ -77,6 +77,32 @@ public class MpvTest : PlexTest, IEngineListener
     }
 
     [Fact]
+    public void GoesBackAfterTheEnd()
+    {
+        void ToTheEnd()
+        {
+            said.Clear();
+            Soon("playing", () => !buffering);
+            mpv.Seek(39.5);
+            Soon("the end", () => said.Contains("ended") && !playing);
+        }
+        mpv.Open(Clip());
+        ToTheEnd();
+        mpv.Seek(5);
+        Soon("playing on from there", () => playing && !buffering && mpv.Position is > 5.2 and < 20);
+        ToTheEnd();
+        // The sleep timer: back to where you dozed off, without starting to talk.
+        mpv.Pause();
+        mpv.Seek(5);
+        Soon("the picture", () => !buffering);
+        Thread.Sleep(300);
+        Assert.False(playing);
+        Assert.InRange(mpv.Position, 4.7, 5.3);
+        mpv.Play();
+        Soon("playing", () => playing && mpv.Position > 5.3);
+    }
+
+    [Fact]
     public void AnotherStreamReplacesTheOneThatsPlaying()
     {
         mpv.Open(Clip());
