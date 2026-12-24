@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The Windows app's screens, in WinUI 3 with C# only (no XAML files).
+    On Windows: dotnet run (needs libmpv\libmpv-2.dll next to this folder; see the README).
+    Elsewhere only the compiler runs: dotnet build -t:Compile
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>pillowcast</AssemblyName>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets/pillowcast.ico</ApplicationIcon>
+    <Version>1.0.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>Pillowcast</Product>
+    <Company>Pillowcast</Company>
+    <AssemblyTitle>Pillowcast</AssemblyTitle>
+    <!-- Everything it needs comes with it: nothing to install first. -->
+    <SelfContained Condition="$([MSBuild]::IsOSPlatform('Windows'))">true</SelfContained>
+    <SelfContained Condition="!$([MSBuild]::IsOSPlatform('Windows'))">false</SelfContained>
+    <WindowsAppSDKSelfContained>$(SelfContained)</WindowsAppSDKSelfContained>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="2.7.2" />
+    <ProjectReference Include="../Core/Pillowcast.Core.csproj" />
+    <Content Include="Assets/**" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../libmpv/libmpv-2.dll" Link="libmpv-2.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('../libmpv/libmpv-2.dll')" />
+  </ItemGroup>
+  <!-- dotnet build -p:UITest=true: the app signs in to a stand-in Plex server, tries every screen and takes pictures. Never shipped. -->
+  <PropertyGroup Condition="'$(UITest)' == 'true'">
+    <DefineConstants>$(DefineConstants);UITEST</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(UITest)' == 'true'">
+    <Compile Include="../Tests/FakePlex.cs;../Tests/MiniServer.cs" LinkBase="Test" />
+    <EmbeddedResource Include="../Tests/data/*" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UITest)' != 'true'">
+    <Compile Remove="UITest.cs" />
+  </ItemGroup>
+</Project>

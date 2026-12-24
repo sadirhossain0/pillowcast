@@ -82,7 +82,7 @@ For Mac, Windows, Android and Android TV.
 | Remote control navigation | | | | ✓ |
 | `pillowcast://` links | ✓ | ✓ | ✓ | ✓ |
 
-The Mac app is native Swift (`Sources/`). Windows, Android and Android TV share one Flutter app (`pillowcast-flutter/`) with the same features.
+The Mac app is native Swift (`Sources/`) and the Windows app is native C# with WinUI 3 (`pillowcast-windows/`). Android and Android TV share one Flutter app (`pillowcast-flutter/`) with the same features.
 
 ## Install
 
@@ -149,15 +149,23 @@ Every push builds and tests all four apps on GitHub Actions. The tests sign in, 
 open build/Pillowcast.app
 ```
 
-**Windows, Android and Android TV.** Install [Flutter](https://docs.flutter.dev/get-started/install), then:
+**Windows.** Install the [.NET 10 SDK](https://dotnet.microsoft.com/download) and put `libmpv-2.dll` in `pillowcast-windows/libmpv` (the address and checksum are in `.github/workflows/build.yml`), then:
+
+```powershell
+cd pillowcast-windows
+dotnet run --project App
+dotnet test Tests
+dotnet run --project App -p:UITest=true -- --out screenshots   # the whole app against a fake Plex server
+```
+
+**Android and Android TV.** Install [Flutter](https://docs.flutter.dev/get-started/install), then:
 
 ```bash
 cd pillowcast-flutter
-flutter build windows       # on Windows
-flutter build apk           # Android and Android TV
+flutter build apk
 ```
 
-**Tests.** `flutter test` runs the unit tests. `flutter test integration_test -d <device>` runs the whole app against the fake Plex server in `test/support/fake_plex.dart`.
+`flutter test` runs the unit tests. `flutter test integration_test -d <device>` runs the whole app against the fake Plex server in `test/support/fake_plex.dart`.
 
 **Signing the APK.** Release APKs are signed with the key in the `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD` repository secrets. Without them (in a fork, say) the APK is signed with a debug key and won't install over the real app. Keep a backup of the key: Android won't accept updates to an installed copy without it.
 
@@ -169,7 +177,7 @@ flutter build apk           # Android and Android TV
 
 ## Notes
 
-- On the Mac, MP4 and MOV files play directly and anything else is converted by your Plex server as it plays. The Windows and Android app plays nearly every format directly (it uses mpv), and only asks the server to convert when you pick a lower quality.
+- On the Mac, MP4 and MOV files play directly and anything else is converted by your Plex server as it plays. The Windows and Android apps play nearly every format directly (they use mpv), and only ask the server to convert when you pick a lower quality.
 - The screenshots use made-up shows served by the test suite's fake Plex server.
 
 <sub>Pillowcast isn't made by or connected with Plex, Inc. Plex is a trademark of Plex, Inc.</sub>

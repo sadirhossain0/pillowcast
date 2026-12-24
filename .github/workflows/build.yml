@@ -155,38 +155,79 @@ jobs:
     runs-on: windows-latest
     defaults:
       run:
-        working-directory: pillowcast-flutter
+        working-directory: pillowcast-windows
+        shell: pwsh
+    env:
+      DOTNET_NOLOGO: true
+      # The video player, built for Windows by the mpv project's packager. The checksum pins this exact file.
+      MPV_URL: https://downloads.sourceforge.net/project/mpv-player-windows/libmpv/mpv-dev-x86_64-20261108-git-55d3feb45c.7z
+      MPV_SHA256: 7c147cb7ceaba717414e782ef4398de728f679db6e86daaa8aeb175670cb7994
     steps:
       - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
+      - uses: actions/setup-dotnet@v4
         with:
-          channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
-      - run: flutter pub get
-      - name: Updater tests (installs an update for real)
-        run: flutter test test/updater_test.dart
-      - name: Play video in the real app (Windows)
-        run: flutter test integration_test/app_test.dart -d windows
+          dotnet-version: 10.0.x
+      - uses: actions/cache@v4
+        id: mpv
+        with:
+          path: pillowcast-windows/libmpv
+          key: libmpv-${{ env.MPV_SHA256 }}
+      - name: Download mpv
+        if: steps.mpv.outputs.cache-hit != 'true'
+        run: |
+          curl.exe -fsSL --retry 5 --retry-all-errors -o "$env:RUNNER_TEMP/mpv.7z" $env:MPV_URL
+          if ($LASTEXITCODE) { exit 1 }
+          $sum = (Get-FileHash "$env:RUNNER_TEMP/mpv.7z" -Algorithm SHA256).Hash
+          if ($sum -ne $env:MPV_SHA256) { throw "mpv's checksum is $sum" }
+          7z e "$env:RUNNER_TEMP/mpv.7z" -olibmpv libmpv-2.dll
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Unit tests (installs an update for real)
+        run: |
+          $env:PATH = "$PWD/libmpv;$env:PATH"
+          dotnet test Tests --logger "console;verbosity=normal" --blame-hang-timeout 3m
+      - name: Use the real app, and play video in it
+        run: |
+          dotnet build App -c Release -p:UITest=true -o "$env:RUNNER_TEMP/ui-test"
+          if ($LASTEXITCODE) { exit 1 }
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          $app = Start-Process "$env:RUNNER_TEMP/ui-test/pillowcast.exe" -ArgumentList '--out', "$PWD/screenshots" -PassThru
+          $null = $app.Handle
+          $ended = $app.WaitForExit(480000)
+          if (Test-Path screenshots/log.txt) { Get-Content screenshots/log.txt }
+          if (!$ended) { $app.Kill(); throw 'The app was still running after 8 minutes.' }
+          if ($app.ExitCode) {
+            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 2 } -MaxEvents 5 -ErrorAction SilentlyContinue | Format-List TimeCreated, Message
+            throw "The app ended with $($app.ExitCode)."
+          }
       - name: Build
-        shell: bash
         # A release tag (v1.2.3) sets the version that the updater compares.
         run: |
-          NAME_ARG=""
-          if [[ -n "$RELEASE_TAG" ]]; then NAME_ARG="--build-name=${RELEASE_TAG#v}"; fi
-          flutter build windows --release --build-number=${{ github.run_number }} $NAME_ARG
-      - name: Zip
-        shell: pwsh
-        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath build/Pillowcast-windows.zip
+          $version = if ($env:RELEASE_TAG) { "-p:Version=$($env:RELEASE_TAG.TrimStart('v'))" }
+          dotnet publish App -c Release -o "$env:RUNNER_TEMP/app" $version
+          if ($LASTEXITCODE) { exit 1 }
+          if (!(Test-Path "$env:RUNNER_TEMP/app/libmpv-2.dll")) { throw 'libmpv-2.dll is missing.' }
+          Compress-Archive -Path "$env:RUNNER_TEMP/app/*" -DestinationPath Pillowcast-windows.zip
+          Get-Item Pillowcast-windows.zip | Format-List Name, Length
+      - name: The app that ships starts
+        run: |
+          Expand-Archive Pillowcast-windows.zip "$env:RUNNER_TEMP/unzipped"
+          $app = Start-Process "$env:RUNNER_TEMP/unzipped/pillowcast.exe" -PassThru
+          $null = $app.Handle
+          Start-Sleep 12
+          $app.Refresh()
+          if ($app.HasExited) { throw "It ended with $($app.ExitCode)." }
+          if ($app.MainWindowTitle -ne 'Pillowcast') { throw "Its window is called '$($app.MainWindowTitle)'." }
+          $app.CloseMainWindow() | Out-Null
+          if (!$app.WaitForExit(15000)) { $app.Kill(); throw "It didn't close." }
       - uses: actions/upload-artifact@v4
         with:
           name: Pillowcast-windows
-          path: pillowcast-flutter/build/Pillowcast-windows.zip
+          path: pillowcast-windows/Pillowcast-windows.zip
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: screenshots-windows
-          path: pillowcast-flutter/build/screenshots
+          path: pillowcast-windows/screenshots
           if-no-files-found: ignore
 
   android:
