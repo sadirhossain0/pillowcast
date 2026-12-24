@@ -40,6 +40,7 @@ import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
 import coil3.request.allowHardware
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -63,8 +64,9 @@ abstract class ScreenTest(private val device: String, private val isTV: Boolean 
         override fun before() = InstrumentationRegistry.getInstrumentation().setInTouchMode(!isTV)
     }
 
+    // The usual one resumes the screen's work on whichever thread finished it, so two could lay out the screen at once.
     @get:Rule(order = 1)
-    val rule = createAndroidComposeRule<ComponentActivity>()
+    val rule = createAndroidComposeRule<ComponentActivity>(StandardTestDispatcher())
     lateinit var ui: Ui
 
     @Before

@@ -14,7 +14,6 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -34,6 +33,7 @@ import app.pillowcast.pillowcast.core.SleepMode
 import app.pillowcast.pillowcast.player.PlayerController
 import app.pillowcast.pillowcast.player.clock
 import app.pillowcast.pillowcast.ui.Page
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -52,8 +52,9 @@ import kotlin.concurrent.thread
  */
 @RunWith(AndroidJUnit4::class)
 class AppTest {
+    // The usual one resumes the screen's work on whichever thread finished it, so two could lay out the screen at once.
     @get:Rule
-    val rule = createEmptyComposeRule()
+    val rule = createEmptyComposeRule(StandardTestDispatcher())
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val pillowcast = instrumentation.targetContext.applicationContext as PillowcastApp
@@ -131,7 +132,19 @@ class AppTest {
                         "\n" + fake.requests.takeLast(15).joinToString("\n"),
                 )
             }
-            Thread.sleep(100)
+            pass(100)
+        }
+    }
+
+    /** The app only draws while the test moves its clock, so waiting moves it along with the real one. */
+    private fun pass(ms: Long) {
+        val end = SystemClock.elapsedRealtime() + ms
+        var last = SystemClock.elapsedRealtime()
+        while (last < end) {
+            Thread.sleep(16)
+            val now = SystemClock.elapsedRealtime()
+            rule.mainClock.advanceTimeBy(now - last)
+            last = now
         }
     }
 
@@ -140,7 +153,7 @@ class AppTest {
         val end = SystemClock.elapsedRealtime() + 30_000
         while (!shows(hasText(text, substring = true) or hasContentDescription(text))) {
             if (SystemClock.elapsedRealtime() > end) until("“$text” on the screen", 0) { false }
-            Thread.sleep(100)
+            pass(100)
         }
     }
 
@@ -152,9 +165,7 @@ class AppTest {
     }
 
     private fun shot(name: String, draw: Boolean = true) {
-        // The app only draws while the test is asking it something.
-        val end = SystemClock.elapsedRealtime() + 900
-        while (draw && SystemClock.elapsedRealtime() < end) shows(isRoot())
+        if (draw) pass(900)
         // Gradle copies this folder back: app/build/outputs/connected_android_test_additional_output.
         val folder = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
         val image = instrumentation.uiAutomation.takeScreenshot() ?: return
@@ -258,7 +269,7 @@ class AppTest {
         // The server sleeps for a moment
         fake.asleep = true
         onMain { player.failed("lost", connection = true) }
-        Thread.sleep(4000)
+        pass(4000)
         assertNull(onMain { player.errorMessage })
         fake.asleep = false
         val lost = onMain { player.currentTime }
@@ -281,7 +292,7 @@ class AppTest {
         // Subtitles, over the video
         onMain { player.selectSubtitle(3) }
         until("subtitles") { player.selectedSubtitle == 3 && player.isPlaying && !player.isBuffering }
-        Thread.sleep(1500)
+        pass(1500)
         shot("10-subtitles")
 
         // Up next
@@ -296,7 +307,7 @@ class AppTest {
             // With the screen off or another app open, the sound plays on
             until("the playback service") { PlaybackService.isRunning }
             onMain { Prefs.set(Prefs.AUTO_PIP, false) }
-            Thread.sleep(500)
+            pass(500)
             screen.moveToState(Lifecycle.State.CREATED)
             val left = onMain { player.currentTime }
             until("sound in the background") { player.isPlaying && player.currentTime > left + 2 }
@@ -309,7 +320,7 @@ class AppTest {
 
             // Leaving for the home screen makes it a small window, and a link brings it back
             onMain { Prefs.set(Prefs.AUTO_PIP, true) }
-            Thread.sleep(500)
+            pass(500)
             lateinit var window: MainActivity
             screen.onActivity { window = it }
             val full = onMain { window.window.decorView.width }
@@ -318,11 +329,11 @@ class AppTest {
                 instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
                 // Android says it's there as soon as it begins to shrink, and loses track of it if it's sent back right then.
                 until("the small window") { window.isInPictureInPictureMode && window.window.decorView.width < full && player.isPlaying }
-                Thread.sleep(2000)
+                pass(2000)
                 if (it == 0) shot("12-small-window")
                 link("pillowcast://sleep?minutes=30")
                 until("the whole screen") { !window.isInPictureInPictureMode && window.window.decorView.width == full && player.isPlaying }
-                Thread.sleep(1000)
+                pass(1000)
             }
         }
 
@@ -331,7 +342,7 @@ class AppTest {
         until("the end-of-video timer") { player.sleepTimer.mode == SleepMode.END_OF_ITEM }
         onMain { player.seek(37.0) }
         until("stopping at the end") { !player.isPlaying && player.sleepTimer.mode == SleepMode.OFF }
-        Thread.sleep(2000)
+        pass(2000)
         assertEquals("213", player.item?.ratingKey)
         assertNull(player.upNextSecondsLeft)
         see("Sleep well")
