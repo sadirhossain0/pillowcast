@@ -93,6 +93,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -174,6 +175,7 @@ fun PlayerScreen(c: PlayerController, inPip: Boolean, enterPip: (() -> Unit)?) {
     /** Counts up with every touch, to start the hiding countdown again. */
     var touched by remember { mutableIntStateOf(0) }
     val root = remember { FocusRequester() }
+    val playPause = remember { FocusRequester() }
     val close = ui.app::closePlayer
 
     fun show() {
@@ -188,7 +190,13 @@ fun PlayerScreen(c: PlayerController, inPip: Boolean, enterPip: (() -> Unit)?) {
         if (c.isPlaying && panel == null) showControls = false
     }
     val visible = (showControls || !c.isPlaying && !c.isBuffering) && panel == null && !inPip
-    LaunchedEffect(visible, panel) { if (!visible && panel == null) runCatching { root.requestFocus() } }
+    // With a remote: something always has the focus, also when a card or button that had it goes away.
+    val card = c.skipMarkerLabel != null || c.upNextSecondsLeft != null || c.stillWatchingLeft != null || c.pausedBySleepTimer || c.errorMessage != null
+    LaunchedEffect(visible, panel, card) {
+        if (panel != null || visible && !ui.isTV || card) return@LaunchedEffect
+        withFrameNanos {}
+        runCatching { (if (visible) playPause else root).requestFocus() }
+    }
 
     // On a TV, Back first hides the controls; a second Back leaves the player.
     BackHandler {
@@ -288,13 +296,13 @@ fun PlayerScreen(c: PlayerController, inPip: Boolean, enterPip: (() -> Unit)?) {
         }
         if (inPip) return@Box
 
-        AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut()) { Controls(c, enterPip, ::show, close) { panel = it } }
+        AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut()) { Controls(c, enterPip, playPause, ::show, close) { panel = it } }
         if (c.isBuffering && c.errorMessage == null) CircularProgressIndicator(Modifier.align(Alignment.Center).size(44.dp), Color(0xB3FFFFFF), 3.dp)
         if (panel == null) {
             c.skipMarkerLabel?.let { label ->
                 SecondaryButton(label, Icons.Rounded.SkipNext, Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(28.dp, if (visible) 130.dp else 40.dp).focusNow(), Color(0xE6303030), c::skipMarker)
             }
-            if (c.upNextSecondsLeft != null && c.nextItem != null) UpNext(c)
+            if (c.upNextSecondsLeft != null && c.nextItem != null) UpNext(c, raised = visible)
         }
         when {
             c.stillWatchingLeft != null -> StillWatching(c)
@@ -383,7 +391,7 @@ private fun isWider(width: Int, height: Int): Boolean {
 // Controls
 
 @Composable
-private fun Controls(c: PlayerController, enterPip: (() -> Unit)?, touched: () -> Unit, close: () -> Unit, open: (Panel) -> Unit) {
+private fun Controls(c: PlayerController, enterPip: (() -> Unit)?, playPause: FocusRequester, touched: () -> Unit, close: () -> Unit, open: (Panel) -> Unit) {
     val isTV = LocalUi.current.isTV
     val phone = !isTV && screenWidth < 1000
     val narrow = screenWidth < 600
@@ -435,7 +443,7 @@ private fun Controls(c: PlayerController, enterPip: (() -> Unit)?, touched: () -
             Scrubber(c, touched)
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp).focusGroup(), verticalAlignment = Alignment.CenterVertically) {
                 if (!phone) {
-                    PlayPause(Modifier.focusNow(), 32.dp)
+                    PlayPause(Modifier.focusRequester(playPause), 32.dp)
                     IconAction("Back 10 seconds", Icons.Rounded.Replay10, onClick = act { c.skip(-10) })
                     IconAction("Forward 30 seconds", Icons.Rounded.Forward30, onClick = act { c.skip(30) })
                 }
@@ -587,7 +595,7 @@ private fun PlayerCard(modifier: Modifier, width: Dp, content: @Composable Colum
 )
 
 @Composable
-private fun BoxScope.UpNext(c: PlayerController) = PlayerCard(Modifier.align(Alignment.BottomEnd), 360.dp) {
+private fun BoxScope.UpNext(c: PlayerController, raised: Boolean) = PlayerCard(Modifier.align(Alignment.BottomEnd).padding(bottom = if (raised) 88.dp else 0.dp), 360.dp) {
     val next = c.nextItem ?: return@PlayerCard
     Text("Up next in ${c.upNextSecondsLeft}", Modifier.fillMaxWidth(), Look.current.accent, fontWeight = Bold)
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

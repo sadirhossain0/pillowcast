@@ -96,7 +96,7 @@ class PillowcastApp : Application(), SingletonImageLoader.Factory {
             openBrowser = ::openBrowser,
         )
         ui = Ui(app, Updater(this, BuildConfig.VERSION_NAME), isTV)
-        ui.updater.start(scope)
+        if (secrets == null) ui.updater.start(scope)
         app.bootstrap()
     }
 
