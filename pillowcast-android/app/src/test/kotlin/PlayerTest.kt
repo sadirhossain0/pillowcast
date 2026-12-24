@@ -10,6 +10,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 
 /** The player's behaviour, with a stand-in for the video itself. */
 class PlayerTest : PlexTest() {
@@ -108,6 +110,17 @@ class PlayerTest : PlexTest() {
         assertEquals(place * 1000, engine.opened[1].startMs.toDouble(), 700.0)
         until("playing on") { player.currentTime > place + 1 }
         assertNull(player.errorMessage)
+    }
+
+    @Test
+    fun `play pressed the moment the device wakes up isn't undone`() {
+        play("212")
+        player.pause()
+        ShadowSystemClock.advanceBy(Duration.ofHours(8)) // Nothing runs meanwhile.
+        player.play()
+        until("a new stream") { engine.opened.size == 2 && player.isPlaying }
+        pass(2000)
+        assertTrue(player.isPlaying)
     }
 
     @Test

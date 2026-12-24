@@ -76,6 +76,7 @@ class PillowcastApp : Application(), SingletonImageLoader.Factory {
 
     /** Replaced by tests, which mustn't touch the real sign-in. */
     var secrets: SecretStore? = null
+    var browse: (String) -> Unit = ::openBrowser
 
     override fun onCreate() {
         super.onCreate()
@@ -93,7 +94,7 @@ class PillowcastApp : Application(), SingletonImageLoader.Factory {
             scope,
             secrets ?: KeystoreSecrets(this),
             newPlayer = { PlayerController(it, ExoEngine(this, Prefs.bool(Prefs.HARDWARE_VIDEO)), isTV) },
-            openBrowser = ::openBrowser,
+            openBrowser = { browse(it) },
         )
         ui = Ui(app, Updater(this, BuildConfig.VERSION_NAME), isTV)
         if (secrets == null) ui.updater.start(scope)

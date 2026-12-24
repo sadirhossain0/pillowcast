@@ -70,6 +70,8 @@ class AppTest {
                     values.remove(key)
                 }
             }
+            // A browser would cover the app.
+            pillowcast.browse = {}
             pillowcast.start()
         }
         screen = ActivityScenario.launch(MainActivity::class.java)
@@ -136,7 +138,7 @@ class AppTest {
 
     @Test
     fun signInBrowseManagePlayAndFallAsleep() {
-        // Sign in. A browser would cover the app, so this signs in without pressing the button.
+        // A TV's button is a remote's, so this signs in without pressing it.
         see("Sign in with Plex")
         shot("01-sign-in")
         onMain { app.signIn(tv = ui.isTV) }

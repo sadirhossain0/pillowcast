@@ -574,6 +574,8 @@ class PlayerController(private val app: AppModel, val engine: Engine, private va
     // Transport
 
     fun play() {
+        // Just woken from sleep: notice that first, or the next tick would pause it again.
+        tick()
         if (duration > 0 && currentTime >= duration - 1) seek(0.0)
         lastDoze?.let { doze ->
             // Back within five minutes: you weren't asleep after all.
