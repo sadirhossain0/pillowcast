@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Pillowcast" parent="@android:style/Theme.Material.NoActionBar">
+        <!-- Dark from the first moment: nobody wants a white flash at bedtime. -->
+        <item name="android:windowBackground">#1B2024</item>
+    </style>
+</resources>
