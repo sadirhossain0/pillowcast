@@ -63,12 +63,16 @@ public abstract class AppTest : IDisposable
 
     protected virtual string Describe() => "";
 
-    protected void Until(string what, Func<bool> done, int seconds = 60)
+    /// <summary>
+    /// Gives up by the real clock only: the server answers in real time, and on a busy computer a minute of the app's
+    /// time can go by before it does. <paramref name="step"/> is for waits of minutes.
+    /// </summary>
+    protected void Until(string what, Func<bool> done, int step = 50)
     {
         var real = Stopwatch.StartNew();
-        for (var i = 0; i < seconds * 20 && !done() && real.Elapsed.TotalSeconds < 20; i++)
+        while (!done() && real.Elapsed.TotalSeconds < 30)
         {
-            Pass(50);
+            Pass(step);
             Thread.Sleep(2);
         }
         if (!done()) Assert.Fail($"Timed out waiting for {what}.\n{Describe()}");

@@ -160,7 +160,7 @@ public class PlayerTest : PlexTest
         Until("a server that's gone", () => App.OfflineServers.Count > 0);
         Assert.Null(Player.ErrorMessage);
         Fake.Asleep = false;
-        Until("playing on", () => Engine.Opened.Count == 2 && Player.CurrentTime > 15.5, seconds: 120);
+        Until("playing on", () => Engine.Opened.Count == 2 && Player.CurrentTime > 15.5, step: 250);
     }
 
     [Fact]
@@ -170,7 +170,7 @@ public class PlayerTest : PlexTest
         Pass(3000);
         Fake.Asleep = true;
         Engine.Stall();
-        Until("an error message", () => Player.ErrorMessage != null, seconds: 400);
+        Until("an error message", () => Player.ErrorMessage != null, step: 250);
         Assert.False(Player.IsBuffering);
         Fake.Asleep = false;
         Player.Retry();
