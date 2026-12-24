@@ -639,6 +639,8 @@ class PlayerController(private val app: AppModel, val engine: Engine, private va
     fun skip(seconds: Int) = seek(currentTime + seconds)
 
     fun seek(seconds: Double) {
+        // Back to the ending, or to the start again: you're not done with this one.
+        cancelUpNext()
         currentTime = seconds.coerceIn(0.0, if (duration > 1) duration - 1 else max(seconds, 0.0))
         startedFrom = currentTime
         engine.seek(currentTime)

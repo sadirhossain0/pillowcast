@@ -85,6 +85,12 @@ class PlayerTest : PlexTest() {
         until("the next episode known") { player.nextItem != null }
         engine.end()
         until("the countdown") { player.upNextSecondsLeft != null }
+        // Back for another look at the ending.
+        player.skip(-10)
+        assertNull(player.upNextSecondsLeft)
+        pass(5000)
+        engine.end()
+        until("the countdown again") { player.upNextSecondsLeft != null }
         player.cancelUpNext()
         pass(12_000)
         assertEquals("212", player.item?.ratingKey)
