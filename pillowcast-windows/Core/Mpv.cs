@@ -103,7 +103,7 @@ public sealed unsafe partial class MpvEngine : IEngine
         foreach (var (name, value) in all) mpv_set_option_string(handle, name, value);
         Check(mpv_initialize(handle));
         mpv_request_log_messages(handle, "warn");
-        foreach (var (id, name) in new[] { "pause", "paused-for-cache", "seeking" }.Index()) mpv_observe_property(handle, (ulong)id + 1, name, FormatFlag);
+        foreach (var (id, name) in new[] { "paused-for-cache", "seeking" }.Index()) mpv_observe_property(handle, (ulong)id + 1, name, FormatFlag);
         foreach (var (id, name) in new[] { "time-pos", "duration" }.Index()) mpv_observe_property(handle, (ulong)id + 11, name, FormatDouble);
         new Thread(Listen) { IsBackground = true, Name = "mpv" }.Start();
     }
@@ -174,8 +174,16 @@ public sealed unsafe partial class MpvEngine : IEngine
         }
     }
 
-    public void Play() => Set("pause", "no");
-    public void Pause() => Set("pause", "yes");
+    public void Play() => Pause(false);
+    public void Pause() => Pause(true);
+
+    /// <summary>Counts at once: mpv would only say so a moment later, and a quick second press has to undo the first.</summary>
+    private void Pause(bool on)
+    {
+        paused = on;
+        Set("pause", on ? "yes" : "no");
+        Tell();
+    }
 
     public void Seek(double seconds)
     {
@@ -269,8 +277,7 @@ public sealed unsafe partial class MpvEngine : IEngine
     {
         switch (id)
         {
-            case 1: paused = on; break;
-            case 2: waitingForCache = on; break;
+            case 1: waitingForCache = on; break;
             default: seeking = on; break;
         }
         Tell();

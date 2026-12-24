@@ -62,6 +62,10 @@ public class MpvTest : PlexTest, IEngineListener
         Soon("the new place", () => !buffering);
         Assert.InRange(mpv.Position, 19.5, 20.5);
         mpv.Play();
+        Assert.True(playing);
+        mpv.Pause();
+        Assert.False(playing);
+        mpv.Play();
         Soon("playing on", () => playing && mpv.Position > 20.3);
         mpv.Choose(0, new Subtitle.File($"{Fake.Base}/library/streams/3?X-Plex-Token={FakePlex.Account}"));
         Soon("the subtitles", () => Fake.Count("/library/streams/3") > 0);
