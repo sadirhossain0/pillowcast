@@ -128,6 +128,8 @@ struct RemoteImage: View {
             image = nil
             finished = false
             let loaded = await ImageCache.shared.load(url)
+            // Another picture is wanted by now.
+            guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.35)) {
                 image = loaded
                 finished = true

@@ -227,6 +227,8 @@ struct HomeView: View {
             }
         }
         guard !Task.isCancelled else { return }
+        // Nobody answered, such as just after waking up: what's here is better than an empty page.
+        if failures.count == servers.count, !isEmpty { return }
 
         let video: Set<String> = ["movie", "show", "season", "episode"]
         var continuing: [(order: Int, item: PlexItem)] = []
