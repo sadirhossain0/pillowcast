@@ -27,6 +27,8 @@
     <SelfContained Condition="$([MSBuild]::IsOSPlatform('Windows'))">true</SelfContained>
     <SelfContained Condition="!$([MSBuild]::IsOSPlatform('Windows'))">false</SelfContained>
     <WindowsAppSDKSelfContained>$(SelfContained)</WindowsAppSDKSelfContained>
+    <!-- That one is only about trimming and native AOT, which this app doesn't use. -->
+    <NoWarn>$(NoWarn);CsWinRT1032</NoWarn>
     <PublishReadyToRun>true</PublishReadyToRun>
     <DebugType>none</DebugType>
   </PropertyGroup>

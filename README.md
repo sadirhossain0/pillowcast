@@ -172,7 +172,7 @@ flutter build apk
 ## Privacy
 
 - You sign in on plex.tv in your browser, so Pillowcast never sees your password.
-- Your Plex token is kept in the macOS Keychain, Windows Credential Manager, or the Android Keystore.
+- Your Plex token is kept in the macOS Keychain or the Android Keystore, or on Windows in a file encrypted for your account.
 - Pillowcast talks only to plex.tv and your own Plex servers. There's no tracking or analytics.
 
 ## Notes
