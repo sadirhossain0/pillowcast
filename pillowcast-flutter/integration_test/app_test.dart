@@ -45,6 +45,8 @@ void main() {
     await Prefs.instance.clear();
     // CI's Windows machines have no graphics card.
     if (Platform.isWindows && Platform.environment['CI'] != null) Prefs.instance.setBool(Prefs.hardwareVideo, false);
+    // There's no sound card in CI. mpv's stand-in keeps time like a real one.
+    if (Platform.isLinux) PlayerController.soundOutput = 'null';
     SecretStore.inMemory = true;
     await DevicePlatform.init();
     await WindowModes.initDesktop();

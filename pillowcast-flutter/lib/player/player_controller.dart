@@ -184,8 +184,14 @@ class PlayerController extends ChangeNotifier {
   double get idleSeconds => Activity.idleSeconds;
   bool get hasVideo => item != null || title.isNotEmpty;
 
+  /// Where mpv plays the sound, for tests on machines without a sound card.
+  @visibleForTesting
+  static String? soundOutput;
+
   void _setUp() {
     PlayerRegistry.current = this;
+    final output = soundOutput, mpv = player.platform;
+    if (output != null && mpv is NativePlayer) mpv.setProperty('ao', output);
     _applyVolume();
     _subs.add(player.stream.playing.listen(_playingChanged));
     _subs.add(player.stream.buffering.listen((b) {
