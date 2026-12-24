@@ -287,10 +287,18 @@ class AppTest {
             Thread.sleep(500)
             lateinit var window: MainActivity
             screen.onActivity { window = it }
-            instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-            until("the small window") { window.isInPictureInPictureMode && player.isPlaying }
-            link("pillowcast://sleep?minutes=30")
-            until("the whole screen") { !window.isInPictureInPictureMode && player.isPlaying }
+            val full = onMain { window.window.decorView.width }
+            repeat(3) {
+                onMain { player.seek(5.0) }
+                instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+                // Android says it's there as soon as it begins to shrink, and loses track of it if it's sent back right then.
+                until("the small window") { window.isInPictureInPictureMode && window.window.decorView.width < full && player.isPlaying }
+                Thread.sleep(2000)
+                if (it == 0) shot("12-small-window")
+                link("pillowcast://sleep?minutes=30")
+                until("the whole screen") { !window.isInPictureInPictureMode && window.window.decorView.width == full && player.isPlaying }
+                Thread.sleep(1000)
+            }
         }
 
         // Stop when this video ends
@@ -302,7 +310,7 @@ class AppTest {
         assertEquals("213", player.item?.ratingKey)
         assertNull(player.upNextSecondsLeft)
         see("Sleep well")
-        shot("12-sleep-well")
+        shot("13-sleep-well")
 
         onMain { app.closePlayer() }
         until("the playback service stopping") { !PlaybackService.isRunning }
