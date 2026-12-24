@@ -146,15 +146,15 @@ class LibraryData(private val library: PlexLibrary) {
             total = count
             error = null
             use(found)
+            loading = false
         } catch (e: PlexException) {
             error = e.message
-        } finally {
             loading = false
         }
     }
 
     suspend fun loadCollections(app: AppModel) {
-        collections = runCatching { app.serverById(library.serverID)?.collections(library.key) }.getOrNull().orEmpty()
+        collections = runCatching { app.serverById(library.serverID)?.collections(library.key) }.getOrNull() ?: collections.orEmpty()
     }
 }
 
@@ -237,6 +237,12 @@ private fun ManageLibraryButton(library: PlexLibrary) {
 /** Something a page loads once and shows as a grid. */
 class ListData {
     var items by mutableStateOf<List<PlexItem>?>(null)
+
+    /** Keeps what's showing when nothing answers. */
+    suspend fun <A> load(from: List<A>, work: suspend (A) -> List<PlexItem>) {
+        val answers = from.gather(work)
+        if (answers.isNotEmpty() || items == null) items = answers.flatten()
+    }
 }
 
 /** Video playlists from every server. */
@@ -244,7 +250,7 @@ class ListData {
 fun PlaylistsScreen() {
     val app = LocalUi.current.app
     val data = kept { ListData() }
-    LaunchedEffect(app.refreshID) { data.items = app.connectedServers.gather { it.playlists() }.flatten() }
+    LaunchedEffect(app.refreshID) { data.load(app.connectedServers) { it.playlists() } }
     val found = data.items
     PosterGrid(
         found.orEmpty(),
@@ -263,7 +269,8 @@ fun PersonScreen(role: PlexRole, serverID: String) {
     val data = kept { ListData() }
     val server = app.serverById(serverID)
     LaunchedEffect(app.refreshID) {
-        data.items = app.libraries.filter { it.serverID == serverID }.gather { server!!.itemsWithActor(it.key, role.tagID!!) }.flatten().sortedByDescending { it.year ?: 0 }
+        data.load(app.libraries.filter { it.serverID == serverID }) { server!!.itemsWithActor(it.key, role.tagID!!) }
+        data.items = data.items?.sortedByDescending { it.year ?: 0 }
     }
     val found = data.items ?: return StatusMessage("Loading…", loading = true)
     PosterGrid(found) {

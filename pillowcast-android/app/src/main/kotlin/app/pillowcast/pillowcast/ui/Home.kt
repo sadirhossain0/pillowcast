@@ -87,7 +87,10 @@ class HomeData {
     var loading by mutableStateOf(true)
 
     suspend fun load(app: AppModel) {
-        val all = app.connectedServers.gather { it.homeHubs() }.flatten()
+        val answers = app.connectedServers.gather { it.homeHubs() }
+        // Nobody answered, such as just after waking up: what's here is better than an empty page.
+        if (answers.isEmpty() && !loading) return
+        val all = answers.flatten()
         continueWatching = all.filter { it.isContinueWatching }.flatMap { it.items }.distinctBy { it.id }.sortedByDescending { it.lastViewedAt ?: 0 }
         hubs = all.filter { !it.isContinueWatching && it.items.isNotEmpty() }
         loading = false

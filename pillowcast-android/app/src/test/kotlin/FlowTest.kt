@@ -1,6 +1,9 @@
 package app.pillowcast.pillowcast
 
 import app.pillowcast.pillowcast.core.*
+import app.pillowcast.pillowcast.ui.HomeData
+import app.pillowcast.pillowcast.ui.LibraryData
+import app.pillowcast.pillowcast.ui.ListData
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -185,6 +188,25 @@ class FlowTest : PlexTest() {
         until("a refusal", step = 1) { fake.requests.size > tries && app.offlineServers.isNotEmpty() }
         fake.asleep = false
         until("the server coming back") { app.connectedServers.isNotEmpty() }
+    }
+
+    @Test
+    fun `pages keep what they show when a refresh gets no answer`() {
+        signIn()
+        val home = HomeData()
+        val playlists = ListData()
+        val library = LibraryData(app.libraries.first())
+        suspend fun refresh() {
+            home.load(app)
+            playlists.load(app.connectedServers) { it.playlists() }
+            library.load(app)
+        }
+        waitFor { refresh() }
+        val before = listOf(home.continueWatching, home.hubs, playlists.items, library.items)
+        assertTrue(before.none { it.isNullOrEmpty() })
+        fake.asleep = true
+        waitFor { refresh() }
+        assertEquals(before, listOf(home.continueWatching, home.hubs, playlists.items, library.items))
     }
 
     @Test
