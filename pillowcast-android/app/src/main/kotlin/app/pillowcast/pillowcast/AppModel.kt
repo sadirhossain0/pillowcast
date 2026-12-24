@@ -257,7 +257,7 @@ class AppModel(
         if (phase != Phase.READY) return@launch
         for (wait in listOf(0L, 3, 5, 10, 20)) {
             delay(wait * 1000)
-            if (token == null || servers.toList().gather { freshServer(it.id) }.all { it != null }) return@launch
+            if (token == null || servers.toList().gather { freshServer(it.id) != null }.all { it }) return@launch
         }
     }
 

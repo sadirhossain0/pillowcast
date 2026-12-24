@@ -179,8 +179,10 @@ class FlowTest : PlexTest() {
         waitFor { app.reconnect(FakePlex.MACHINE) }
         assertEquals(FakePlex.NAME, app.offlineServers.single().name)
         assertNotNull(app.offlineServers.single().error)
+        // It refuses the first try, and is found on a later one.
+        val tries = fake.requests.size
         app.cameBack()
-        pass(4000)
+        until("a refusal", step = 1) { fake.requests.size > tries && app.offlineServers.isNotEmpty() }
         fake.asleep = false
         until("the server coming back") { app.connectedServers.isNotEmpty() }
     }
