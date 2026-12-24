@@ -2,6 +2,7 @@
 # On a running emulator: the whole app against a stand-in Plex server, then the real, signed APK as an update to the
 # latest release. CI puts the two APKs in old/ and new/, in the repository's folder.
 cd "$(dirname "$0")/.." || exit 1
+export PATH=$PATH:$ANDROID_HOME/platform-tools
 mkdir -p shots
 app=app.pillowcast.pillowcast
 failed=0
