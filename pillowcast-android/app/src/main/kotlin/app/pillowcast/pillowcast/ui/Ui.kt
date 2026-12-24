@@ -102,11 +102,15 @@ val pagePadding: Dp @Composable get() = if (LocalUi.current.isTV) 48.dp else if 
  */
 fun Modifier.autofocus(key: String, first: Boolean = false): Modifier = composed {
     val entry = LocalEntry.current
-    val isTV = LocalUi.current.isTV
+    val ui = LocalUi.current
     val requester = remember { FocusRequester() }
-    if (isTV) {
-        LaunchedEffect(Unit) {
-            if (entry.focused == key || first && entry.focused == null) {
+    if (ui.isTV) {
+        var isNew by remember { mutableStateOf(true) }
+        // A page that appears behind a dialog can't take the focus until that closes.
+        val inFront = ui.dialog == null
+        LaunchedEffect(inFront) {
+            if (inFront && (isNew && entry.focused == key || first && entry.focused == null)) {
+                isNew = false
                 withFrameNanos {}
                 runCatching { requester.requestFocus() }
             }

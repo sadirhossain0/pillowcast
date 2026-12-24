@@ -57,13 +57,20 @@ android {
 
     testOptions.unitTests {
         isIncludeAndroidResources = true
-        all { it.maxHeapSize = "3g" }
+        all {
+            it.maxHeapSize = "2g"
+            it.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
+        }
     }
 
     // The stand-in Plex server, for the tests that run here and the ones on an emulator.
     sourceSets {
-        getByName("test").kotlin.srcDir("src/sharedTest/kotlin")
-        getByName("androidTest").kotlin.srcDir("src/sharedTest/kotlin")
+        for (name in listOf("test", "androidTest")) {
+            getByName(name) {
+                kotlin.srcDir("src/sharedTest/kotlin")
+                resources.srcDir("src/sharedTest/resources")
+            }
+        }
     }
 }
 
@@ -93,9 +100,11 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16")
     testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("com.squareup.okhttp3:mockwebserver3:5.3.2")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.12.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("com.squareup.okhttp3:mockwebserver3:5.3.2")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }
