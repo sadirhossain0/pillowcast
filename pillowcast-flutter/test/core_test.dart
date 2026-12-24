@@ -153,6 +153,10 @@ void main() {
     expect(r.next(at(305))!.inSeconds, 2); // lost again at once
     r.recovered(at(310));
     expect(r.next(at(400)), Duration.zero);
+    // Only tries the server answered say something about the file.
+    expect([for (var i = 0; i < 4; i++) r.openedInVain()], [false, false, false, true]);
+    r.stop();
+    expect(r.openedInVain(), isFalse);
   });
 
   test('a dropped stream is not the end of the video', () {

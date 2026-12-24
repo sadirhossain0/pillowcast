@@ -209,6 +209,8 @@ struct LibraryView: View {
     @ViewState private var loading = true
     @ViewState private var error: String?
     @ViewState private var generation = 0
+    /// What the titles showing were asked for with, so coming back to this page keeps them and your place.
+    @ViewState private var loadedAs: String?
     @ViewState private var collections: [PlexItem]?
 
     enum Tab: String, CaseIterable, Identifiable {
@@ -280,7 +282,7 @@ struct LibraryView: View {
                 }
             }
         }
-        .task(id: "\(library.id)|\(sortRaw)|\(unwatchedOnly)|\(app.libraryVersion)") { await reload() }
+        .task(id: "\(request)|\(app.refreshID)") { await reload() }
         .task(id: "\(library.id)|\(tab)|\(app.refreshID)") {
             if tab == .collections { await loadCollections() }
         }
@@ -318,12 +320,29 @@ struct LibraryView: View {
         }
     }
 
+    private var request: String { "\(library.id)|\(sortRaw)|\(unwatchedOnly)|\(app.libraryVersion)" }
+
     private func reload() async {
+        let wanted = request
+        if loadedAs == wanted { return await refreshInPlace() }
+        loadedAs = nil
         generation += 1
         items = []
         total = 0
         error = nil
         await loadPage(start: 0, generation: generation)
+        if !Task.isCancelled, error == nil { loadedAs = wanted }
+    }
+
+    /// The same titles again, for what may have changed about them, keeping your place.
+    private func refreshInPlace() async {
+        let token = generation
+        guard let page = try? await server?.libraryItems(
+            section: library.key, sort: sortRaw, unwatchedOnly: unwatchedOnly,
+            start: 0, size: max(items.count, Self.pageSize)
+        ), token == generation, !Task.isCancelled else { return }
+        items = page.items
+        total = page.total
     }
 
     private func loadMore() async {
@@ -332,9 +351,14 @@ struct LibraryView: View {
     }
 
     private func loadPage(start: Int, generation token: Int) async {
-        guard let server else { return }
+        guard let server else {
+            loading = false
+            error = "The server this is on isn't connected."
+            return
+        }
         loading = true
-        defer { loading = false }
+        // Only the newest request says when loading is over.
+        defer { if token == generation { loading = false } }
         do {
             let page = try await server.libraryItems(
                 section: library.key, sort: sortRaw, unwatchedOnly: unwatchedOnly,
@@ -345,13 +369,14 @@ struct LibraryView: View {
             items += page.items.filter { !known.contains($0.id) }
             total = page.total
         } catch {
-            if token == generation { self.error = error.localizedDescription }
+            if token == generation, !Task.isCancelled { self.error = error.localizedDescription }
         }
     }
 
     private func loadCollections() async {
         guard let server else { return }
-        let found = (try? await server.collections(section: library.key)) ?? []
+        let found = (try? await server.collections(section: library.key)) ?? collections ?? []
+        guard !Task.isCancelled else { return }
         withAnimation(Theme.spring) { collections = found }
     }
 }
@@ -390,6 +415,7 @@ struct CollectionView: View {
             guard let server else { return }
             let path = collection.key.isEmpty ? "/library/collections/\(collection.ratingKey)/children" : collection.key
             let found = (try? await server.items(at: path)) ?? items ?? []
+            guard !Task.isCancelled else { return }
             withAnimation(Theme.spring) { items = found }
         }
     }
@@ -425,7 +451,8 @@ struct PlaylistsView: View {
         .navigationSubtitle(app.hasSeveralServers ? (app.serverName(serverID) ?? "") : "")
         .task(id: "\(serverID)|\(app.refreshID)") {
             guard let server = app.server(id: serverID) else { return }
-            let found = (try? await server.playlists()) ?? []
+            let found = (try? await server.playlists()) ?? playlists ?? []
+            guard !Task.isCancelled else { return }
             withAnimation(Theme.spring) { playlists = found }
         }
     }
@@ -487,6 +514,7 @@ struct PlaylistView: View {
         .task(id: "\(playlist.id)|\(app.refreshID)") {
             guard let server else { return }
             let found = (try? await server.playlistItems(playlist.ratingKey)) ?? items ?? []
+            guard !Task.isCancelled else { return }
             withAnimation(Theme.spring) { items = found }
         }
     }
@@ -626,6 +654,7 @@ struct ActorView: View {
             }
             for await list in group { found += list }
         }
+        guard !Task.isCancelled else { return }
         found.sort { ($0.year ?? 0) > ($1.year ?? 0) }
         withAnimation(Theme.spring) { items = found }
     }

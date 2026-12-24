@@ -95,6 +95,7 @@ struct ItemDetailView: View {
             withAnimation(Theme.spring) { nextEpisode = episode }
         }
         let (foundExtras, foundRelated) = await (extraItems, relatedItems)
+        guard !Task.isCancelled else { return }
         withAnimation(Theme.spring) {
             extras = foundExtras
             related = foundRelated
@@ -213,7 +214,7 @@ struct ItemDetailView: View {
         if shown.isPlayable, let length = shown.durationText { parts.append(length) }
         if let score = shown.audienceRating ?? shown.rating { parts.append(String(format: "★ %.1f", score)) }
         if let resolution = shown.media.first?.videoResolution {
-            parts.append(resolution.lowercased() == "4k" ? "4K" : resolution.uppercased().hasSuffix("P") ? resolution : resolution + "p")
+            parts.append(resolution.lowercased() == "4k" ? "4K" : Int(resolution) == nil ? resolution.uppercased() : resolution + "p")
         }
         return parts.joined(separator: "  ·  ")
     }
@@ -638,7 +639,9 @@ struct EpisodeList: View {
         .padding(.horizontal, 20)
         .task(id: "\(parent.id)|\(app.refreshID)") {
             guard let server = app.server(for: parent) else { return }
-            episodes = (try? await server.children(parent.ratingKey)) ?? episodes ?? []
+            let found = try? await server.children(parent.ratingKey)
+            guard !Task.isCancelled else { return }
+            episodes = found ?? episodes ?? []
         }
     }
 }

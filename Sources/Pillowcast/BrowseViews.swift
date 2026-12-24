@@ -354,7 +354,8 @@ struct BrowserView: View {
                 if earlierPages.count > 50 { earlierPages.removeFirst() }
                 laterSteps.removeAll()
             }
-            moving = nil
+            // Leaving a pushed page this way isn't a step back, so Forward mustn't lead to it.
+            moving = path.isEmpty ? nil : .forward
             path = NavigationPath()
             searchText = ""
             updateNavigation()
@@ -380,7 +381,10 @@ struct BrowserView: View {
             let navigation = BrowserNavigation.shared
             navigation.back = { goBack() }
             navigation.forward = { goForward() }
-            navigation.home = { selection = .home; searchText = "" }
+            navigation.home = {
+                searchText = ""
+                if selection == .home { path = NavigationPath() } else { selection = .home }
+            }
             navigation.search = { searchFocused = true }
             navigation.startWatchingGestures()
             updateNavigation()
