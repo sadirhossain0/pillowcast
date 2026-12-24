@@ -555,7 +555,7 @@ class PlayerController extends ChangeNotifier {
   void wokeFromSleep() {
     if (_disposed || item == null || errorMessage != null) return;
     // An Android phone plays on with its screen off, and can be slow to look at the clock.
-    if (DevicePlatform.isAndroid && isPlaying && !isBuffering) return;
+    if (DevicePlatform.isAndroid && !DevicePlatform.isTV && isPlaying && !isBuffering) return;
     if (isPlaying || _recovery.isActive || _isLoading) pause();
     _streamLost = true;
   }

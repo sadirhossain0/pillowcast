@@ -199,6 +199,11 @@ void main() {
     // ---- Waking from sleep, before the network is back
     final beforeSleep = c.currentTime;
     fake.offline = true;
+    // A phone playing with its screen off isn't asleep, so there it has to be paused already.
+    if (DevicePlatform.isAndroid && !DevicePlatform.isTV) {
+      c.pause();
+      await pumpUntil(tester, () => !c.isPlaying, 'pausing before sleep');
+    }
     c.wokeFromSleep();
     await pumpUntil(tester, () => !c.isPlaying, 'pausing after sleep');
     c.play();
