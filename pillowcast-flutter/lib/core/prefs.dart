@@ -39,6 +39,7 @@ class Prefs extends ChangeNotifier {
   static const goToSleepMinutes = 'goToSleepMinutes';
   static const goToSleepDims = 'goToSleepDimsScreen';
   static const didBedtimeSetup = 'didBedtimeSetup';
+  static const look = 'look';
 
   static const _defaults = <String, Object>{
     quality: 'original',
@@ -66,6 +67,7 @@ class Prefs extends ChangeNotifier {
     goToSleepMinutes: 60,
     goToSleepDims: false,
     didBedtimeSetup: false,
+    look: 'sidebar',
     autoUpdate: true,
   };
 

@@ -419,7 +419,7 @@ class _EpisodeList extends StatelessWidget {
                             style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                           ),
                         ),
-                        if (ep.isWatched) const Icon(Icons.check_circle, size: 18, color: AppTheme.accent),
+                        if (ep.isWatched) Icon(Icons.check_circle, size: 18, color: AppTheme.accent),
                       ]),
                       const SizedBox(height: 4),
                       Text(
@@ -465,7 +465,7 @@ class DozeCard extends StatelessWidget {
         border: Border.all(color: AppTheme.accent.withValues(alpha: 0.35)),
       ),
       child: Row(children: [
-        const Icon(Icons.nights_stay_rounded, color: AppTheme.accent, size: 30),
+        Icon(Icons.nights_stay_rounded, color: AppTheme.accent, size: 30),
         const SizedBox(width: 14),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

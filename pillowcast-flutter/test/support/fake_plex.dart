@@ -300,6 +300,10 @@ class FakePlex {
         edits[q['id']!] = {'title': q['title.value']!, 'summary': q['summary.value']!};
         return await empty();
       }
+      if (req.uri.queryParameters['sort'] == 'viewCount:desc') {
+        final all = path == '/library/sections/2/all' ? [_show] : _movies;
+        return await json(_items([for (final (i, m) in all.indexed) {...m, 'viewCount': 9 - i}]));
+      }
       if (path == '/library/sections/1/all') {
         final actor = q['actor'];
         return await json(_items(actor == null || actor == '501' ? _movies : []));
