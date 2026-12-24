@@ -297,24 +297,39 @@ struct BrowserView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Theme.bar)
             .navigationSplitViewColumnWidth(min: 180, ideal: 230, max: 320)
             .safeAreaInset(edge: .bottom) { AccountFooter() }
         } detail: {
-            NavigationStack(path: $path) {
-                ZStack {
-                    if isSearching {
-                        SearchResultsView(query: query)
-                            .transition(.opacity)
-                    } else {
-                        page(selection ?? .home)
-                            .id(selection)
-                            .transition(.opacity.combined(with: .offset(y: 10)))
+            VStack(spacing: 0) {
+                if Theme.look != .sidebar {
+                    TopBar(selection: selection ?? .home) { item in
+                        if item == selection {
+                            // Already there: back to its first page.
+                            path = NavigationPath()
+                            searchText = ""
+                        } else {
+                            selection = item
+                        }
                     }
                 }
-                .animation(.easeInOut(duration: 0.25), value: selection)
-                .animation(.easeInOut(duration: 0.2), value: isSearching)
-                .navigationDestination(for: PlexItem.self) { ItemPage(item: $0) }
-                .navigationDestination(for: ActorRoute.self) { ActorView(route: $0) }
+                NavigationStack(path: $path) {
+                    ZStack {
+                        if isSearching {
+                            SearchResultsView(query: query)
+                                .transition(.opacity)
+                        } else {
+                            page(selection ?? .home)
+                                .id(selection)
+                                .transition(.opacity.combined(with: .offset(y: 10)))
+                        }
+                    }
+                    .animation(.easeInOut(duration: 0.25), value: selection)
+                    .animation(.easeInOut(duration: 0.2), value: isSearching)
+                    .navigationDestination(for: PlexItem.self) { ItemPage(item: $0) }
+                    .navigationDestination(for: ActorRoute.self) { ActorView(route: $0) }
+                }
             }
             .background(Theme.background)
         }
@@ -325,8 +340,9 @@ struct BrowserView: View {
             // Only when crossing the line, so showing the sidebar by hand in a narrow window sticks.
             guard narrow != isNarrow else { return }
             isNarrow = narrow
-            withAnimation(.easeInOut(duration: 0.25)) { columns = narrow ? .detailOnly : .all }
+            showOrHideSidebar()
         }
+        .onChange(of: Theme.look) { showOrHideSidebar() }
         .onChange(of: selection) { old, _ in
             switch moving {
             case .back:
@@ -360,6 +376,7 @@ struct BrowserView: View {
             updateNavigation()
         }
         .onAppear {
+            if Theme.look != .sidebar { columns = .detailOnly }
             let navigation = BrowserNavigation.shared
             navigation.back = { goBack() }
             navigation.forward = { goForward() }
@@ -376,6 +393,13 @@ struct BrowserView: View {
                 }
                 .help("Refresh (⌘R)")
             }
+        }
+    }
+
+    /// Only the Sidebar look has one, and only when there's room.
+    private func showOrHideSidebar() {
+        withAnimation(.easeInOut(duration: 0.25)) {
+            columns = isNarrow || Theme.look != .sidebar ? .detailOnly : .all
         }
     }
 
@@ -471,6 +495,59 @@ struct BrowserView: View {
                 .shadow(color: server.isOnline ? .green.opacity(0.7) : .clear, radius: 3)
                 .help(server.isOnline ? "Connected" : (server.isConnecting ? "Connecting" : "Offline"))
         }
+    }
+}
+
+/// The Top 10 and Ember looks: what the sidebar has, along the top.
+private struct TopBar: View {
+    let selection: SidebarItem
+    let open: (SidebarItem) -> Void
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        HStack(spacing: 14) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Theme.look == .ember ? 8 : 2) {
+                    button("Home", .home)
+                    button("Sleep Mix", .sleepMix)
+                    ForEach(app.servers) { server in
+                        if server.isOnline {
+                            ForEach(server.libraries) { library in
+                                button(named(library.title, on: server), .library(library))
+                                    .contextMenu { ManageLibraryButtons(library: library) }
+                            }
+                            button(named("Playlists", on: server), .playlists(server.id))
+                        }
+                    }
+                }
+                .padding(.leading, 24)
+            }
+            AccountFooter()
+                .frame(width: 240)
+        }
+        .background(Theme.look == .ember ? Theme.background : Theme.bar)
+    }
+
+    private func named(_ title: String, on server: ServerState) -> String {
+        app.hasSeveralServers ? "\(title) · \(server.name)" : title
+    }
+
+    private func button(_ title: String, _ item: SidebarItem) -> some View {
+        let chosen = item == selection
+        let pill = Theme.look == .ember
+        return Button { open(item) } label: {
+            Text(title)
+                .font(.callout.weight(chosen ? .bold : .semibold))
+                .foregroundStyle(pill && chosen ? Color.black : Color.white.opacity(chosen ? 1 : 0.75))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, pill ? 16 : 12)
+                .padding(.vertical, 9)
+                .background(pill ? (chosen ? Theme.accent : Theme.surface) : Color.clear, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
 
@@ -669,6 +746,8 @@ private struct ProfilePINSheet: View {
 struct SettingsView: View {
     var body: some View {
         TabView {
+            LookSettings()
+                .tabItem { Label("Look", systemImage: "paintpalette") }
             PlaybackSettings()
                 .tabItem { Label("Playback", systemImage: "play.rectangle") }
             BedtimeSettings()
@@ -681,6 +760,19 @@ struct SettingsView: View {
                 .tabItem { Label("Updates", systemImage: "arrow.down.circle") }
         }
         .frame(width: 540)
+    }
+}
+
+private struct LookSettings: View {
+    var body: some View {
+        Form {
+            Picker("Look", selection: Binding(get: { LookStore.shared.look }, set: { LookStore.shared.look = $0 })) {
+                ForEach(Look.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.radioGroup)
+        }
+        .formStyle(.grouped)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

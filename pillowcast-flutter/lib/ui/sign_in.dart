@@ -39,7 +39,7 @@ class SignInScreen extends StatelessWidget {
     };
     return Scaffold(
       body: DecoratedBox(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: RadialGradient(center: Alignment(0, -0.6), radius: 1.2, colors: [Color(0xFF221D45), AppTheme.background]),
         ),
         child: Center(
@@ -135,7 +135,7 @@ class _TVCode extends StatelessWidget {
         const SizedBox(height: 24),
         const Text('On your phone or computer, go to', style: TextStyle(color: AppTheme.subtle, fontSize: 18)),
         const SizedBox(height: 6),
-        const Text('plex.tv/link', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: AppTheme.accent)),
+        Text('plex.tv/link', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: AppTheme.accent)),
         const SizedBox(height: 16),
         const Text('and enter this code:', style: TextStyle(color: AppTheme.subtle, fontSize: 18)),
         const SizedBox(height: 14),

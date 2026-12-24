@@ -491,7 +491,7 @@ class _MiniControls extends StatelessWidget {
         ),
         Positioned(left: 0, right: 0, bottom: 0, child: LinearProgressIndicator(value: c.duration > 0 ? (c.currentTime / c.duration).clamp(0, 1) : 0, minHeight: 3, color: AppTheme.accent, backgroundColor: const Color(0x33FFFFFF))),
         if (c.sleepTimer.isActive)
-          Positioned(left: 8, top: 6, child: Text('☾ ${c.sleepTimer.shortLabel}', style: const TextStyle(fontSize: 12, color: AppTheme.accent))),
+          Positioned(left: 8, top: 6, child: Text('☾ ${c.sleepTimer.shortLabel}', style: TextStyle(fontSize: 12, color: AppTheme.accent))),
       ]);
 }
 
@@ -560,7 +560,7 @@ class _ShortcutsSheet extends StatelessWidget {
             for (final (title, rows) in groups) ...[
               const SizedBox(height: 16),
               Text(title.toUpperCase(),
-                  style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700, letterSpacing: 1.2, fontSize: 12)),
+                  style: TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700, letterSpacing: 1.2, fontSize: 12)),
               const SizedBox(height: 6),
               for (final (keys, action) in rows)
                 Padding(
@@ -829,7 +829,7 @@ class _UpNext extends StatelessWidget {
       child: _Card(
         width: 340,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Up next in ${c.upNextSecondsLeft}', style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700)),
+          Text('Up next in ${c.upNextSecondsLeft}', style: TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
           Row(children: [
             ClipRRect(
@@ -874,7 +874,7 @@ class _StillWatching extends StatelessWidget {
       child: _Card(
         width: 380,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.bedtime_rounded, size: 38, color: AppTheme.accent),
+          Icon(Icons.bedtime_rounded, size: 38, color: AppTheme.accent),
           const SizedBox(height: 10),
           const Text('Still watching?', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
           const SizedBox(height: 6),
@@ -910,7 +910,7 @@ class _FadingBanner extends StatelessWidget {
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 16, vertical: compact ? 4 : 8),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.nights_stay_rounded, color: AppTheme.accent, size: 18),
+              Icon(Icons.nights_stay_rounded, color: AppTheme.accent, size: 18),
               const SizedBox(width: 10),
               Text('Pausing in ${formatTime(c.sleepTimer.remaining.ceilToDouble())}',
                   style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()])),
@@ -956,7 +956,7 @@ class _SleptCard extends StatelessWidget {
       child: _Card(
         width: 400,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.nights_stay_rounded, size: 38, color: AppTheme.accent),
+          Icon(Icons.nights_stay_rounded, size: 38, color: AppTheme.accent),
           const SizedBox(height: 10),
           const Text('Sleep well', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
           const SizedBox(height: 6),
@@ -1001,7 +1001,7 @@ class _Toast extends StatelessWidget {
               child: Container(
                 constraints: const BoxConstraints(maxWidth: 520),
                 padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 18, vertical: compact ? 6 : 10),
-                decoration: BoxDecoration(color: const Color(0xE617152A), borderRadius: BorderRadius.circular(22)),
+                decoration: BoxDecoration(color: AppTheme.surface.withValues(alpha: 0.9), borderRadius: BorderRadius.circular(22)),
                 child: Text(text, textAlign: TextAlign.center, style: TextStyle(fontSize: compact ? 12 : 15)),
               ),
             ),
@@ -1042,7 +1042,7 @@ class _Card extends StatelessWidget {
           width: width,
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
-            color: const Color(0xF017152A),
+            color: AppTheme.surface.withValues(alpha: 0.94),
             borderRadius: BorderRadius.circular(18),
             border: Border.all(color: const Color(0x1FFFFFFF)),
             boxShadow: const [BoxShadow(color: Color(0x80000000), blurRadius: 30)],
@@ -1073,7 +1073,7 @@ class _SleepSheet extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              const Icon(Icons.nights_stay_rounded, color: AppTheme.accent),
+              Icon(Icons.nights_stay_rounded, color: AppTheme.accent),
               const SizedBox(width: 10),
               Text(
                 switch (t.mode) {
@@ -1285,6 +1285,6 @@ class _SheetHeading extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-        child: Text(text.toUpperCase(), style: const TextStyle(color: AppTheme.accent, fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 1.2)),
+        child: Text(text.toUpperCase(), style: TextStyle(color: AppTheme.accent, fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 1.2)),
       );
 }

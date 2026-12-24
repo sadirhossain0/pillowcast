@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/bedtime.dart';
 import '../core/links.dart';
+import '../core/platform.dart';
 import '../core/plex_models.dart';
 import '../core/prefs.dart';
 import '../state/app_model.dart';
@@ -15,7 +17,8 @@ import 'widgets.dart';
 
 /// Continue Watching from every server, then each server's own rows.
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, required this.onSearch});
+  final VoidCallback onSearch;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -23,7 +26,10 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   List<PlexItem> continueWatching = [];
   List<PlexHub> hubs = [];
+  /// What you've played most, for the Top 10 look.
+  List<PlexItem> topTen = [];
   bool loading = true;
+  Look? _lookSeen;
   int _seen = -1;
   String _serversSeen = '';
 
@@ -36,7 +42,20 @@ class _HomeScreenState extends State<HomeScreen> {
       _seen = app.refreshID;
       _serversSeen = servers;
       _load(app);
+      _lookSeen = null;
     }
+  }
+
+  Future<void> _loadTopTen(AppModel app) async {
+    final all = <PlexItem>[];
+    await Future.wait([
+      for (final state in app.servers)
+        for (final lib in state.libraries)
+          if (state.connection != null && (lib.type == 'movie' || lib.type == 'show'))
+            state.connection!.mostPlayed(lib.key).then(all.addAll).catchError((_) {}),
+    ]);
+    all.sort((a, b) => (b.viewCount ?? 0).compareTo(a.viewCount ?? 0));
+    if (mounted) setState(() => topTen = all.take(10).toList());
   }
 
   Future<void> _load(AppModel app) async {
@@ -67,51 +86,94 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final app = context.watch<AppModel>();
     if (loading) return const StatusMessage(text: 'Loading your shows…', loading: true);
-    final feature = continueWatching.firstOrNull ?? hubs.expand((h) => h.items).where((i) => i.art != null).firstOrNull;
+    final look = AppTheme.look;
+    if (_lookSeen != look) {
+      _lookSeen = look;
+      if (look == Look.topTen) unawaited(_loadTopTen(app));
+    }
+    final wide = DevicePlatform.isTV || MediaQuery.sizeOf(context).width >= 900;
+    // The Sidebar look starts with what you were watching; the others with a big picture.
+    final feature = look == Look.sidebar
+        ? null
+        : continueWatching.firstOrNull ?? hubs.expand((h) => h.items).where((i) => i.art != null).firstOrNull;
+    final pad = pagePadding(context);
+
+    final notices = [
+      if (app.offlineServers.isNotEmpty && app.connectedServers.isNotEmpty)
+        Padding(
+          padding: EdgeInsets.fromLTRB(pad, 20, pad, 0),
+          child: _OfflineNotice(servers: app.offlineServers),
+        ),
+      ListenableBuilder(
+        listenable: SleepJournal.shared,
+        builder: (context, _) {
+          final record = SleepJournal.shared.bannerRecord;
+          if (record == null) return const SizedBox.shrink();
+          return Padding(padding: EdgeInsets.fromLTRB(pad, 20, pad, 0), child: DozeCard(record: record));
+        },
+      ),
+    ];
+    final goToSleep = ListenableBuilder(
+      listenable: Listenable.merge([SleepMix.shared, Prefs.instance, SleepStats.shared]),
+      builder: (context, _) {
+        final plan = GoToSleep.plan(
+          continueWatching: continueWatching,
+          mixCount: SleepMix.shared.shows.length,
+          minutes: Prefs.instance.getInt(Prefs.goToSleepMinutes),
+          dims: Prefs.instance.getBool(Prefs.goToSleepDims),
+        );
+        if (plan == null) return const SizedBox.shrink();
+        return Padding(padding: EdgeInsets.fromLTRB(pad, 24, pad, 0), child: _GoToSleepCard(plan: plan));
+      },
+    );
+    final continueShelf = [
+      if (continueWatching.isNotEmpty)
+        Shelf(title: 'Continue Watching', children: [
+          for (final (i, item) in continueWatching.indexed)
+            LandscapeCard(
+              item: item,
+              autofocus: i == 0 && feature == null,
+              onTap: () => playItem(context, item),
+              onLongPress: () => openItem(context, item),
+            ),
+        ]),
+    ];
+
+    // Ember shows what's new as a wall of posters instead of rows.
+    final wall = <PlexItem>[];
+    final rows = <PlexHub>[];
+    final seen = <String>{};
+    for (final hub in hubs) {
+      if (look == Look.ember && hub.identifier.toLowerCase().contains('recent')) {
+        wall.addAll(hub.items.where((i) => seen.add(i.id)));
+      } else {
+        rows.add(hub);
+      }
+    }
+
     return RefreshIndicator(
       onRefresh: () async => app.refresh(),
       child: ListView(
         padding: const EdgeInsets.only(bottom: 48),
         children: [
-          if (feature != null) _Banner(item: feature),
-          if (app.offlineServers.isNotEmpty && app.connectedServers.isNotEmpty)
-            Padding(
-              padding: EdgeInsets.fromLTRB(pagePadding(context), 20, pagePadding(context), 0),
-              child: _OfflineNotice(servers: app.offlineServers),
-            ),
-          ListenableBuilder(
-            listenable: SleepJournal.shared,
-            builder: (context, _) {
-              final record = SleepJournal.shared.bannerRecord;
-              if (record == null) return const SizedBox.shrink();
-              final pad = pagePadding(context);
-              return Padding(padding: EdgeInsets.fromLTRB(pad, 20, pad, 0), child: DozeCard(record: record));
-            },
-          ),
-          ListenableBuilder(
-            listenable: Listenable.merge([SleepMix.shared, Prefs.instance, SleepStats.shared]),
-            builder: (context, _) {
-              final plan = GoToSleep.plan(
-                continueWatching: continueWatching,
-                mixCount: SleepMix.shared.shows.length,
-                minutes: Prefs.instance.getInt(Prefs.goToSleepMinutes),
-                dims: Prefs.instance.getBool(Prefs.goToSleepDims),
-              );
-              if (plan == null) return const SizedBox.shrink();
-              final pad = pagePadding(context);
-              return Padding(padding: EdgeInsets.fromLTRB(pad, 20, pad, 0), child: _GoToSleepCard(plan: plan));
-            },
-          ),
-          if (continueWatching.isNotEmpty)
-            Shelf(title: 'Continue Watching', children: [
-              for (final (i, item) in continueWatching.indexed)
-                LandscapeCard(
-                  item: item,
-                  autofocus: i == 0 && feature == null,
-                  onTap: () => playItem(context, item),
-                ),
-            ]),
-          for (final hub in hubs)
+          if (look == Look.sidebar && wide) _SearchBox(onTap: widget.onSearch),
+          if (feature != null) look == Look.ember ? _SplitBanner(item: feature) : _Banner(item: feature),
+          ...notices,
+          if (look == Look.sidebar) ...[...continueShelf, goToSleep],
+          if (look == Look.topTen) ...[
+            goToSleep,
+            if (topTen.length >= 3)
+              Shelf(title: 'Your Top ${topTen.length}', children: [
+                for (final (i, item) in topTen.indexed) _RankedPoster(rank: i + 1, item: item),
+              ]),
+            ...continueShelf,
+          ],
+          if (look == Look.ember) ...[
+            goToSleep,
+            ...continueShelf,
+            if (wall.isNotEmpty) _PosterWall(items: wall),
+          ],
+          for (final hub in rows)
             Shelf(
               title: app.hasSeveralServers ? '${hub.title}  ·  ${hub.serverName}' : hub.title,
               children: [
@@ -129,6 +191,167 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
     );
+  }
+}
+
+/// Looks like a search field; opens Search.
+class _SearchBox extends StatelessWidget {
+  const _SearchBox({required this.onTap});
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: EdgeInsets.fromLTRB(pagePadding(context), 22, pagePadding(context), 0),
+        child: Material(
+          color: AppTheme.surface,
+          borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: onTap,
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+              child: Row(children: [
+                Icon(Icons.search_rounded, size: 21, color: AppTheme.subtle),
+                SizedBox(width: 12),
+                Text('Search your library', style: TextStyle(color: AppTheme.subtle, fontSize: 15)),
+              ]),
+            ),
+          ),
+        ),
+      );
+}
+
+/// A poster with its place beside it, partly behind.
+class _RankedPoster extends StatelessWidget {
+  const _RankedPoster({required this.rank, required this.item});
+  final int rank;
+  final PlexItem item;
+  @override
+  Widget build(BuildContext context) {
+    final two = rank >= 10;
+    return SizedBox(
+      width: two ? 268 : 212,
+      height: 252,
+      child: Stack(clipBehavior: Clip.none, children: [
+        Positioned(
+          left: 0,
+          top: 8,
+          child: Text('$rank',
+              semanticsLabel: 'Number $rank',
+              style: TextStyle(
+                fontFamily: 'BebasNeue',
+                fontSize: 220,
+                height: 1,
+                letterSpacing: two ? -10 : 0,
+                foreground: Paint()
+                  ..style = PaintingStyle.stroke
+                  ..strokeWidth = 3
+                  ..color = const Color(0xFF8D8F99),
+              )),
+        ),
+        Positioned(right: 0, top: 0, child: PosterCard(item: item, width: 134, onTap: () => openItem(context, item))),
+      ]),
+    );
+  }
+}
+
+class _PosterWall extends StatelessWidget {
+  const _PosterWall({required this.items});
+  final List<PlexItem> items;
+  @override
+  Widget build(BuildContext context) {
+    final pad = pagePadding(context);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(pad, 26, pad, 0),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Recently Added', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 12),
+        LayoutBuilder(builder: (context, box) {
+          final columns = max(3, (box.maxWidth / 168).floor());
+          final width = (box.maxWidth - 16 * (columns - 1)) / columns;
+          return Wrap(spacing: 16, runSpacing: 18, children: [
+            for (final item in items.take(columns * 4)) PosterCard(item: item, width: width.floorToDouble(), onTap: () => openItem(context, item)),
+          ]);
+        }),
+      ]),
+    );
+  }
+}
+
+/// Ember's first card: words on one side, the picture on the other.
+class _SplitBanner extends StatelessWidget {
+  const _SplitBanner({required this.item});
+  final PlexItem item;
+  @override
+  Widget build(BuildContext context) {
+    final s = context.read<AppModel>().serverFor(item);
+    final pad = pagePadding(context);
+    final picture = NetImage(s?.imageURL(item.backdropPath ?? item.landscapePath, 1280, 720), cacheWidth: 1280);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(pad, 14, pad, 0),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(26),
+        child: ColoredBox(
+          color: AppTheme.surface,
+          child: LayoutBuilder(builder: (context, box) {
+            if (box.maxWidth < 640) {
+              return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                SizedBox(height: 180, width: double.infinity, child: picture),
+                Padding(padding: const EdgeInsets.all(20), child: _BannerDetails(item: item, small: true)),
+              ]);
+            }
+            return IntrinsicHeight(
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Expanded(
+                  flex: 2,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 270),
+                    child: Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Align(alignment: Alignment.centerLeft, child: _BannerDetails(item: item, small: box.maxWidth < 900)),
+                    ),
+                  ),
+                ),
+                Expanded(flex: 3, child: Stack(fit: StackFit.expand, children: [picture])),
+              ]),
+            );
+          }),
+        ),
+      ),
+    );
+  }
+}
+
+/// The featured title, where you are in it, and its buttons.
+class _BannerDetails extends StatelessWidget {
+  const _BannerDetails({required this.item, required this.small});
+  final PlexItem item;
+  final bool small;
+  @override
+  Widget build(BuildContext context) {
+    final isResume = item.progress != null;
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(item.cardTitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: AppTheme.heroTitle(small)),
+      if (item.type == 'episode') ...[
+        const SizedBox(height: 6),
+        Text(item.cardSubtitle, style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 16)),
+      ],
+      if (isResume) ...[
+        const SizedBox(height: 12),
+        SizedBox(width: 220, child: ClipRRect(borderRadius: BorderRadius.circular(2), child: ProgressLine(item.progress!))),
+        const SizedBox(height: 5),
+        Text(item.remainingText ?? '', style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 13)),
+      ],
+      const SizedBox(height: 18),
+      Wrap(spacing: 12, runSpacing: 12, children: [
+        PrimaryButton(
+          autofocus: true,
+          icon: Icons.play_arrow_rounded,
+          label: isResume ? 'Resume' : 'Play',
+          onPressed: () => unawaited(playItem(context, item)),
+        ),
+        SecondaryButton(icon: Icons.info_outline, label: 'More Info', onPressed: () => openItem(context, item)),
+      ]),
+    ]);
   }
 }
 
@@ -217,7 +440,7 @@ class _GoToSleepCard extends StatelessWidget {
         builder: (context, box) => box.maxWidth < 460
             ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [text, const SizedBox(height: 12), button])
             : Row(children: [
-                const Icon(Icons.bed_rounded, color: AppTheme.accent, size: 28),
+                Icon(Icons.bed_rounded, color: AppTheme.accent, size: 28),
                 const SizedBox(width: 14),
                 Expanded(child: text),
                 const SizedBox(width: 12),
@@ -250,30 +473,31 @@ class _BannerState extends State<_Banner> with SingleTickerProviderStateMixin {
     final item = widget.item;
     final s = context.read<AppModel>().serverFor(item);
     final size = MediaQuery.sizeOf(context);
-    final height = (size.height * 0.52).clamp(260.0, 520.0);
+    final height = (size.height * 0.6).clamp(330.0, 600.0);
     final pad = pagePadding(context);
-    final isResume = item.progress != null;
     return SizedBox(
       height: height,
       child: Stack(fit: StackFit.expand, children: [
-        AnimatedBuilder(
-          animation: _drift,
-          builder: (_, child) => Transform.scale(scale: 1.04 + 0.04 * _drift.value, child: child),
-          child: NetImage(s?.imageURL(item.backdropPath ?? item.landscapePath, 1920, 1080), cacheWidth: 1920),
+        ClipRect(
+          child: AnimatedBuilder(
+            animation: _drift,
+            builder: (_, child) => Transform.scale(scale: 1.04 + 0.04 * _drift.value, child: child),
+            child: NetImage(s?.imageURL(item.backdropPath ?? item.landscapePath, 1920, 1080), cacheWidth: 1920),
+          ),
         ),
-        const DecoratedBox(
+        DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [Color(0x330E0D17), Color(0x000E0D17), Color(0xEE0E0D17), AppTheme.background],
+              colors: [for (final a in [0.2, 0.0, 0.93, 1.0]) AppTheme.background.withValues(alpha: a)],
               stops: [0, 0.35, 0.85, 1],
             ),
           ),
         ),
-        const DecoratedBox(
+        DecoratedBox(
           decoration: BoxDecoration(
-            gradient: LinearGradient(colors: [Color(0xCC0E0D17), Color(0x000E0D17)], stops: [0, 0.6]),
+            gradient: LinearGradient(colors: [for (final a in [0.8, 0.0]) AppTheme.background.withValues(alpha: a)], stops: [0, 0.6]),
           ),
         ),
         Positioned(
@@ -285,33 +509,7 @@ class _BannerState extends State<_Banner> with SingleTickerProviderStateMixin {
             duration: AppTheme.slow,
             curve: AppTheme.spring,
             builder: (_, t, child) => Opacity(opacity: t, child: Transform.translate(offset: Offset(0, 16 * (1 - t)), child: child)),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(isResume ? 'CONTINUE WATCHING' : 'NEW ON PLEX',
-                  style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700, letterSpacing: 1.6, fontSize: 12)),
-              const SizedBox(height: 6),
-              Text(item.cardTitle,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.displaySmall?.copyWith(fontWeight: FontWeight.w800)),
-              if (item.type == 'episode')
-                Text(item.cardSubtitle, style: const TextStyle(color: AppTheme.subtle, fontSize: 16)),
-              if (item.progress != null) ...[
-                const SizedBox(height: 10),
-                SizedBox(width: 220, child: ClipRRect(borderRadius: BorderRadius.circular(2), child: ProgressLine(item.progress!))),
-                const SizedBox(height: 4),
-                Text(item.remainingText ?? '', style: const TextStyle(color: AppTheme.subtle, fontSize: 12)),
-              ],
-              const SizedBox(height: 16),
-              Wrap(spacing: 12, runSpacing: 12, children: [
-                PrimaryButton(
-                  autofocus: true,
-                  icon: Icons.play_arrow_rounded,
-                  label: isResume ? 'Resume' : 'Play',
-                  onPressed: () => unawaited(playItem(context, item)),
-                ),
-                SecondaryButton(icon: Icons.info_outline, label: 'More Info', onPressed: () => openItem(context, item)),
-              ]),
-            ]),
+            child: _BannerDetails(item: item, small: size.width < 600),
           ),
         ),
       ]),

@@ -27,6 +27,7 @@ import 'package:pillowcast/state/app_model.dart';
 import 'package:pillowcast/state/link_runner.dart';
 import 'package:pillowcast/ui/manage.dart';
 import 'package:pillowcast/ui/nav.dart';
+import 'package:pillowcast/ui/theme.dart';
 import 'package:pillowcast/ui/widgets.dart';
 
 import '../test/support/fake_plex.dart';
@@ -78,6 +79,30 @@ void main() {
     await pumpUntil(tester, () => find.text('Continue Watching').evaluate().isNotEmpty, 'the home screen');
     await settle(tester);
     await shot(tester, '2-home');
+
+    // ---- The other two looks, with the same places in them
+    for (final look in [Look.topTen, Look.ember, Look.sidebar]) {
+      Prefs.instance.setString(Prefs.look, look.name);
+      await tester.pump();
+      expect(AppTheme.look, look);
+      final first = look == Look.sidebar ? 'Continue Watching' : 'More Info';
+      await pumpUntil(tester, () => find.text(first).evaluate().isNotEmpty, 'Home in the ${look.title} look');
+      await settle(tester);
+      if (look != Look.sidebar) await shot(tester, '2-home-${look.name}');
+      if (look == Look.topTen) {
+        await tester.dragUntilVisible(find.text('Your Top 3'), find.byType(RefreshIndicator), const Offset(0, -150));
+        await settle(tester);
+        await shot(tester, '2-home-topTen-row');
+      }
+      final phone = find.byType(NavigationBar).evaluate().isNotEmpty;
+      for (final page in ['Sleep Mix', phone ? 'Library' : 'Playlists', 'Home']) {
+        if (!phone) await tester.ensureVisible(find.text(page).first);
+        await tester.pump();
+        await tester.tap(find.text(page).hitTestable().first);
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+      }
+    }
 
     // ---- A show
     // Its poster, in the Recently Added TV row.

@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -81,24 +83,30 @@ class PosterGrid extends StatelessWidget {
     final pad = pagePadding(context);
     final width = MediaQuery.sizeOf(context).width;
     final cardWidth = width < 600 ? 110.0 : 160.0;
+    // Each cell is as tall as a poster of its width and the two lines under it.
+    final lines = MediaQuery.textScalerOf(context).scale(14) * 1.5 + MediaQuery.textScalerOf(context).scale(12) * 1.5;
     return SliverPadding(
       padding: EdgeInsets.fromLTRB(pad, 0, pad, 40),
-      sliver: SliverGrid(
-        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: cardWidth + 20,
-          mainAxisSpacing: 18,
-          crossAxisSpacing: 16,
-          childAspectRatio: cardWidth / (cardWidth * 1.5 + 48),
-        ),
-        delegate: SliverChildBuilderDelegate(
-          (context, i) {
-            if (i >= items.length - 12) onEnd?.call();
-            final item = items[i];
-            return PosterCard(item: item, width: cardWidth + 20, onTap: () => openItem(context, item));
-          },
-          childCount: items.length,
-        ),
-      ),
+      sliver: SliverLayoutBuilder(builder: (context, box) {
+        final columns = max(1, (box.crossAxisExtent / (cardWidth + 36)).ceil());
+        final cell = (box.crossAxisExtent - 16 * (columns - 1)) / columns;
+        return SliverGrid(
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            mainAxisSpacing: 18,
+            crossAxisSpacing: 16,
+            mainAxisExtent: cell * 1.5 + 8 + lines,
+          ),
+          delegate: SliverChildBuilderDelegate(
+            (context, i) {
+              if (i >= items.length - 12) onEnd?.call();
+              final item = items[i];
+              return PosterCard(item: item, width: cardWidth + 20, onTap: () => openItem(context, item));
+            },
+            childCount: items.length,
+          ),
+        );
+      }),
     );
   }
 }

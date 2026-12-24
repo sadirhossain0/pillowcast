@@ -297,6 +297,10 @@ class PlexServer {
     return (c.items, c.totalSize ?? c.size ?? c.items.length);
   }
 
+  /// What you've played most in a library.
+  Future<List<PlexItem>> mostPlayed(String section) async =>
+      (await libraryItems(section, sort: 'viewCount:desc', size: 10)).$1.where((i) => (i.viewCount ?? 0) > 0).toList();
+
   Future<PlexItem> metadata(String ratingKey) async {
     final items = (await get('/library/metadata/$ratingKey', [('includeMarkers', '1')])).items;
     if (items.isEmpty) throw PlexException('That item is no longer on the server.');

@@ -30,6 +30,7 @@ enum Prefs {
     static let goToSleepMinutes = "goToSleepMinutes"
     static let goToSleepDims = "goToSleepDimsScreen"
     static let didBedtimeSetup = "didBedtimeSetup"
+    static let look = "look"
 
     /// The app used to be called Nightcap, with a different bundle ID and so a separate settings file.
     /// Copies those settings (Plex device ID, last server, preferences) over once.

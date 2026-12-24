@@ -50,6 +50,13 @@ class SettingsDest extends Destination {
   String get key => 'settings';
 }
 
+/// On a phone: every server's libraries, and playlists.
+class LibrariesDest extends Destination {
+  const LibrariesDest();
+  @override
+  String get key => 'libraries';
+}
+
 class LibraryDest extends Destination {
   const LibraryDest(this.library);
   final PlexLibrary library;
@@ -81,17 +88,34 @@ class _ShellState extends State<Shell> {
   void go(Destination d) => setState(() => dest = d);
 
   Widget _page() => switch (dest) {
-        HomeDest() => const HomeScreen(),
+        HomeDest() => HomeScreen(onSearch: () => go(const SearchDest())),
         SearchDest() => const SearchScreen(),
         MixDest() => const SleepMixScreen(),
         PlaylistsDest() => const PlaylistsScreen(),
         SettingsDest() => const SettingsScreen(),
+        LibrariesDest() => _Sidebar(selected: dest, onSelect: go, libraryPage: true),
         LibraryDest(:final library) => LibraryScreen(key: ValueKey(library.id), library: library),
       };
 
   @override
   Widget build(BuildContext context) {
     final wide = DevicePlatform.isTV || MediaQuery.sizeOf(context).width >= 900;
+    // Back leads home before it leaves the app.
+    final parent = dest is HomeDest
+        ? null
+        : !wide && (dest is LibraryDest || dest is PlaylistsDest)
+            ? const LibrariesDest()
+            : const HomeDest();
+    return PopScope(
+      canPop: parent == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && parent != null) go(parent);
+      },
+      child: _layout(wide),
+    );
+  }
+
+  Widget _layout(bool wide) {
     final page = AnimatedSwitcher(
       duration: AppTheme.medium,
       switchInCurve: AppTheme.spring,
@@ -105,6 +129,24 @@ class _ShellState extends State<Shell> {
       Positioned.fill(child: page),
       const Positioned(right: 0, bottom: 0, child: UpdateBanner()),
     ]);
+    // The Top 10 look's picture reaches up behind the bar.
+    final behindBar = AppTheme.look == Look.topTen && dest is HomeDest;
+    if (wide && AppTheme.look != Look.sidebar) {
+      return Scaffold(
+        body: Stack(children: [
+          Positioned.fill(
+            top: behindBar ? 0 : _TopBar.height,
+            child: FocusTraversalGroup(child: SafeArea(top: !behindBar, child: pageWithBanner)),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            child: FocusTraversalGroup(child: _TopBar(selected: dest, onSelect: go)),
+          ),
+        ]),
+      );
+    }
     if (wide) {
       return Scaffold(
         body: Row(children: [
@@ -113,26 +155,33 @@ class _ShellState extends State<Shell> {
         ]),
       );
     }
+    const tabs = <(Destination, IconData, String)>[
+      (HomeDest(), Icons.home_rounded, 'Home'),
+      (SearchDest(), Icons.search_rounded, 'Search'),
+      (MixDest(), Icons.bedtime_rounded, 'Sleep Mix'),
+      (LibrariesDest(), Icons.video_library_rounded, 'Library'),
+      (SettingsDest(), Icons.settings_rounded, 'Settings'),
+    ];
+    final tab = tabs.indexWhere((t) => t.$1.key == dest.key);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(_title(dest)),
-        actions: [
-          IconButton(tooltip: 'Search', icon: const Icon(Icons.search), onPressed: () => go(const SearchDest())),
-        ],
-      ),
-      drawer: Drawer(
-        backgroundColor: AppTheme.surface,
-        child: Builder(
-          builder: (c) => _Sidebar(
-            selected: dest,
-            onSelect: (d) {
-              Navigator.pop(c);
-              go(d);
-            },
+      appBar: behindBar ? null : AppBar(title: Text(_title(dest))),
+      body: pageWithBanner,
+      bottomNavigationBar: NavigationBarTheme(
+        data: NavigationBarThemeData(
+          backgroundColor: AppTheme.bar,
+          indicatorColor: AppTheme.accent.withValues(alpha: 0.18),
+          iconTheme: WidgetStateProperty.resolveWith(
+            (s) => IconThemeData(color: s.contains(WidgetState.selected) ? AppTheme.accent : AppTheme.subtle),
           ),
         ),
+        child: NavigationBar(
+          height: 66,
+          // A library opened from the Library tab.
+          selectedIndex: tab < 0 ? 3 : tab,
+          onDestinationSelected: (i) => go(tabs[i].$1),
+          destinations: [for (final (_, icon, label) in tabs) NavigationDestination(icon: Icon(icon), label: label)],
+        ),
       ),
-      body: pageWithBanner,
     );
   }
 
@@ -142,13 +191,16 @@ class _ShellState extends State<Shell> {
         MixDest() => 'Sleep Mix',
         PlaylistsDest() => 'Playlists',
         SettingsDest() => 'Settings',
+        LibrariesDest() => 'Library',
         LibraryDest(:final library) => library.title,
       };
 }
 
 class _Sidebar extends StatelessWidget {
-  const _Sidebar({required this.selected, required this.onSelect});
+  const _Sidebar({required this.selected, required this.onSelect, this.libraryPage = false});
   final Destination selected;
+  /// As a phone's Library tab: only what the tab bar doesn't have.
+  final bool libraryPage;
   final ValueChanged<Destination> onSelect;
 
   @override
@@ -163,15 +215,12 @@ class _Sidebar extends StatelessWidget {
           onTap: () => onSelect(d),
         );
     return Container(
-      width: 252,
-      decoration: const BoxDecoration(
-        color: Color(0xFF110F1E),
-        border: Border(right: BorderSide(color: Color(0x14FFFFFF))),
-      ),
+      width: libraryPage ? null : 252,
+      color: libraryPage ? null : AppTheme.bar,
       child: SafeArea(
         right: false,
         child: Column(children: [
-          Padding(
+          if (!libraryPage) Padding(
             padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
             child: Row(children: [
               const Logo(size: 34),
@@ -181,18 +230,20 @@ class _Sidebar extends StatelessWidget {
           ),
           Expanded(
             child: ListView(padding: const EdgeInsets.symmetric(horizontal: 10), children: [
-              item(const HomeDest(), Icons.home_rounded, 'Home'),
-              item(const SearchDest(), Icons.search_rounded, 'Search'),
-              item(const MixDest(), Icons.bedtime_rounded, 'Sleep Mix'),
+              if (!libraryPage) ...[
+                item(const HomeDest(), Icons.home_rounded, 'Home'),
+                item(const SearchDest(), Icons.search_rounded, 'Search'),
+                item(const MixDest(), Icons.bedtime_rounded, 'Sleep Mix'),
+              ],
               item(const PlaylistsDest(), Icons.playlist_play_rounded, 'Playlists'),
               for (final s in app.servers) ...[
                 Padding(
                   padding: const EdgeInsets.fromLTRB(14, 22, 14, 6),
                   child: Row(children: [
                     Expanded(
-                      child: Text(s.name.toUpperCase(),
+                      child: Text(s.name,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: AppTheme.faint, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.1)),
+                          style: const TextStyle(color: AppTheme.subtle, fontSize: 13, fontWeight: FontWeight.w700)),
                     ),
                     ServerDot(state: s),
                   ]),
@@ -204,8 +255,7 @@ class _Sidebar extends StatelessWidget {
               ],
             ]),
           ),
-          const Divider(height: 1, color: Color(0x14FFFFFF)),
-          Padding(
+          if (!libraryPage || app.profiles.length > 1) Padding(
             padding: const EdgeInsets.all(10),
             child: Column(children: [
               if (app.profiles.length > 1)
@@ -215,13 +265,93 @@ class _Sidebar extends StatelessWidget {
                   selected: false,
                   onTap: () => showProfiles(context),
                 ),
-              item(const SettingsDest(), Icons.settings_rounded, 'Settings'),
+              if (!libraryPage) item(const SettingsDest(), Icons.settings_rounded, 'Settings'),
             ]),
           ),
         ]),
       ),
     );
   }
+}
+
+/// The Top 10 and Ember looks: everything the sidebar has, along the top.
+class _TopBar extends StatelessWidget {
+  const _TopBar({required this.selected, required this.onSelect});
+  static const height = 76.0;
+  final Destination selected;
+  final ValueChanged<Destination> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppModel>();
+    final pills = AppTheme.look == Look.ember;
+    Widget item(Destination d, String label) => Padding(
+          padding: EdgeInsets.only(right: pills ? 10 : 4),
+          child: _TopItem(label: label, pill: pills, selected: d.key == selected.key, onTap: () => onSelect(d)),
+        );
+    return Container(
+      height: height,
+      padding: EdgeInsets.symmetric(horizontal: pagePadding(context)),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [AppTheme.background, AppTheme.background.withValues(alpha: pills ? 1 : 0)],
+          stops: const [0.35, 1],
+        ),
+      ),
+      child: Row(children: [
+        const Logo(size: 34),
+        const SizedBox(width: 11),
+        Text('Pillowcast', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+        const SizedBox(width: 24),
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              item(const HomeDest(), 'Home'),
+              for (final s in app.servers)
+                for (final lib in s.libraries) item(LibraryDest(lib), app.hasSeveralServers ? '${lib.title} · ${s.name}' : lib.title),
+              item(const MixDest(), 'Sleep Mix'),
+              item(const PlaylistsDest(), 'Playlists'),
+            ]),
+          ),
+        ),
+        const SizedBox(width: 12),
+        IconButton(tooltip: 'Search', icon: const Icon(Icons.search_rounded), onPressed: () => onSelect(const SearchDest())),
+        if (app.profiles.length > 1)
+          IconButton(
+            tooltip: app.activeProfile?.title ?? 'Profiles',
+            icon: const Icon(Icons.account_circle_rounded),
+            onPressed: () => showProfiles(context),
+          ),
+        IconButton(tooltip: 'Settings', icon: const Icon(Icons.settings_rounded), onPressed: () => onSelect(const SettingsDest())),
+      ]),
+    );
+  }
+}
+
+class _TopItem extends StatelessWidget {
+  const _TopItem({required this.label, required this.pill, required this.selected, required this.onTap});
+  final String label;
+  final bool pill, selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+        onPressed: onTap,
+        style: ButtonStyle(
+          minimumSize: const WidgetStatePropertyAll(Size(0, 44)),
+          padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: pill ? 20 : 12)),
+          backgroundColor: WidgetStatePropertyAll(pill ? (selected ? AppTheme.accent : AppTheme.surface) : Colors.transparent),
+          foregroundColor: WidgetStatePropertyAll(pill && selected ? Colors.black : (selected ? Colors.white : const Color(0xCCFFFFFF))),
+          side: WidgetStateProperty.resolveWith(
+            (s) => BorderSide(color: s.contains(WidgetState.focused) ? Colors.white : Colors.transparent, width: 2),
+          ),
+          textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 15, fontWeight: selected ? FontWeight.w800 : FontWeight.w600)),
+        ),
+        child: Text(label),
+      );
 }
 
 class _SideItem extends StatefulWidget {
@@ -302,7 +432,7 @@ class _UpdateBannerState extends State<UpdateBanner> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.download_for_offline_rounded, color: AppTheme.accent, size: 28),
+              Icon(Icons.download_for_offline_rounded, color: AppTheme.accent, size: 28),
               const SizedBox(width: 12),
               Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('Pillowcast $version is ready', style: const TextStyle(fontWeight: FontWeight.w700)),

@@ -53,6 +53,7 @@ struct HomeView: View {
     @ViewState private var featured: [PlexItem] = []
     @ViewState private var continueItems: [PlexItem] = []
     @ViewState private var hubs: [PlexHub] = []
+    @ViewState private var topTen: [RankedItem] = []
     @ViewState private var loading = true
     @ViewState private var error: String?
 
@@ -73,39 +74,30 @@ struct HomeView: View {
                         .padding(.top, 14)
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
-                if let plan = GoToSleep.plan(continueItems: continueItems) {
-                    GoToSleepCard(plan: plan)
-                        .padding(.horizontal, 32)
-                        .padding(.top, SleepJournal.shared.bannerRecord == nil ? 14 : 0)
-                        .transition(.opacity)
-                }
-                if !featured.isEmpty {
-                    HeroCarousel(items: featured)
-                        .padding(.horizontal, 32)
-                        .padding(.top, 14)
-                        .reveal()
-                }
-                if !continueItems.isEmpty {
-                    MediaRow(title: "Continue Watching", items: continueItems, itemWidth: 320) { item in
-                        ContinueCard(item: item)
+                // The Sidebar look starts with what you were watching; the others with a big picture.
+                switch Theme.look {
+                case .sidebar:
+                    continueRow
+                    goToSleep
+                    rows(hubs)
+                case .topTen:
+                    hero
+                    goToSleep
+                    if topTen.count >= 3 {
+                        MediaRow(title: "Your Top \(topTen.count)", items: topTen, itemWidth: 226) { RankedPoster(ranked: $0) }
+                            .reveal(delay: 0.04)
                     }
-                    .reveal(delay: 0.06)
-                }
-                ForEach(Array(hubs.enumerated()), id: \.element.id) { index, hub in
-                    MediaRow(
-                        title: hub.title,
-                        subtitle: app.hasSeveralServers ? hub.serverName : nil,
-                        items: hub.items,
-                        itemWidth: 158
-                    ) { item in
-                        NavigationLink(value: item) { PosterCard(item: item) }
-                            .buttonStyle(.plain)
-                            .contextMenu { ItemContextMenu(item: item) }
-                    }
-                    .reveal(delay: 0.1 + Double(min(index, 6)) * 0.05)
+                    continueRow
+                    rows(hubs)
+                case .ember:
+                    hero
+                    goToSleep
+                    continueRow
+                    posterWall
+                    rows(hubs.filter { !isRecent($0) })
                 }
             }
-            .padding(.top, featured.isEmpty ? 18 : 0)
+            .padding(.top, featured.isEmpty || Theme.look == .sidebar ? 18 : 0)
             .padding(.bottom, 36)
         }
         .overlay {
@@ -126,6 +118,93 @@ struct HomeView: View {
         .animation(Theme.spring, value: SleepJournal.shared.bannerRecord?.id)
         .navigationTitle("Home")
         .task(id: "\(app.refreshID)|\(app.serversKey)") { await load() }
+        .task(id: "\(Theme.look.rawValue)|\(app.refreshID)|\(app.serversKey)") { await loadTopTen() }
+    }
+
+    @ViewBuilder
+    private var hero: some View {
+        if !featured.isEmpty {
+            HeroCarousel(items: featured)
+                .padding(.horizontal, Theme.look == .topTen ? 0 : 32)
+                .padding(.top, Theme.look == .topTen ? 0 : 14)
+                .reveal()
+        }
+    }
+
+    @ViewBuilder
+    private var goToSleep: some View {
+        if let plan = GoToSleep.plan(continueItems: continueItems) {
+            GoToSleepCard(plan: plan)
+                .padding(.horizontal, 32)
+                .transition(.opacity)
+        }
+    }
+
+    @ViewBuilder
+    private var continueRow: some View {
+        if !continueItems.isEmpty {
+            MediaRow(title: "Continue Watching", items: continueItems, itemWidth: 320) { item in
+                ContinueCard(item: item)
+            }
+            .reveal(delay: 0.06)
+        }
+    }
+
+    private func rows(_ hubs: [PlexHub]) -> some View {
+        ForEach(Array(hubs.enumerated()), id: \.element.id) { index, hub in
+            MediaRow(
+                title: hub.title,
+                subtitle: app.hasSeveralServers ? hub.serverName : nil,
+                items: hub.items,
+                itemWidth: 158
+            ) { item in
+                NavigationLink(value: item) { PosterCard(item: item) }
+                    .buttonStyle(.plain)
+                    .contextMenu { ItemContextMenu(item: item) }
+            }
+            .reveal(delay: 0.1 + Double(min(index, 6)) * 0.05)
+        }
+    }
+
+    private func isRecent(_ hub: PlexHub) -> Bool { hub.identifier.lowercased().contains("recent") }
+
+    /// Ember shows what's new as a wall of posters instead of rows.
+    @ViewBuilder
+    private var posterWall: some View {
+        let items = wallItems
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Recently Added").font(.title2.weight(.bold))
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 18, alignment: .top)], spacing: 22) {
+                    ForEach(items) { item in
+                        NavigationLink(value: item) { PosterCard(item: item) }
+                            .buttonStyle(.plain)
+                            .contextMenu { ItemContextMenu(item: item) }
+                    }
+                }
+            }
+            .padding(.horizontal, 32)
+        }
+    }
+
+    private var wallItems: [PlexItem] {
+        var seen = Set<String>()
+        return Array(hubs.filter(isRecent).flatMap(\.items).filter { seen.insert($0.id).inserted }.prefix(28))
+    }
+
+    /// What you've played most, across every library.
+    private func loadTopTen() async {
+        guard Theme.look == .topTen else { return }
+        var all: [PlexItem] = []
+        for state in app.servers {
+            guard let server = state.connection else { continue }
+            for library in state.libraries {
+                if let items = try? await server.mostPlayed(section: library.key) { all += items }
+            }
+        }
+        guard !Task.isCancelled else { return }
+        let top = all.sorted { ($0.viewCount ?? 0) > ($1.viewCount ?? 0) }.prefix(10)
+        topTen = top.enumerated().map { RankedItem(rank: $0.offset + 1, item: $0.element) }
     }
 
     private func load() async {
@@ -200,6 +279,35 @@ struct HomeView: View {
     }
 }
 
+struct RankedItem: Identifiable {
+    let rank: Int
+    let item: PlexItem
+    var id: String { item.id }
+}
+
+/// A poster with its place beside it, partly behind.
+private struct RankedPoster: View {
+    let ranked: RankedItem
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Text("\(ranked.rank)")
+                .font(.system(size: 210, weight: .black).width(.compressed))
+                .kerning(ranked.rank >= 10 ? -14 : 0)
+                .foregroundStyle(LinearGradient(colors: [.white.opacity(0.38), .white.opacity(0.1)], startPoint: .top, endPoint: .bottom))
+                .fixedSize()
+                .offset(y: -10)
+                .accessibilityLabel("Number \(ranked.rank)")
+            NavigationLink(value: ranked.item) { PosterCard(item: ranked.item) }
+                .buttonStyle(.plain)
+                .contextMenu { ItemContextMenu(item: ranked.item) }
+                .frame(width: 140)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .frame(width: 226, height: 262, alignment: .topLeading)
+    }
+}
+
 // MARK: - Banner
 
 /// The big banner at the top of Home. It moves on every few seconds (never while the pointer is
@@ -214,6 +322,12 @@ struct HeroCarousel: View {
 
     /// A narrow window, such as one tiled to half the screen: a shorter banner with smaller text.
     private var compact: Bool { width < 620 }
+
+    /// Ember: words on one side, the picture on the other.
+    private var split: Bool { Theme.look == .ember && !compact }
+    /// Top 10: edge to edge.
+    private var wide: Bool { Theme.look == .topTen }
+    private var radius: CGFloat { wide ? 0 : 22 }
 
     private var current: PlexItem { items[min(index, items.count - 1)] }
 
@@ -232,25 +346,34 @@ struct HeroCarousel: View {
                 .clipped()
                 .overlay(
                     LinearGradient(
-                        colors: [.clear, .black.opacity(0.3), .black.opacity(0.88)],
+                        colors: wide
+                            ? [.clear, Theme.background.opacity(0.4), Theme.background]
+                            : [.clear, .black.opacity(0.3), .black.opacity(0.88)],
                         startPoint: .top, endPoint: .bottom
                     )
+                    .opacity(split ? 0 : 1)
                 )
-                .overlay(LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .leading, endPoint: .center))
+                .overlay(
+                    LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .leading, endPoint: .center)
+                        .opacity(split ? 0 : 1)
+                )
+                .padding(.leading, split ? width * 0.42 : 0)
 
             details(item)
                 .id(item.id)
                 .transition(.asymmetric(insertion: .offset(x: 28).combined(with: .opacity), removal: .opacity))
                 .padding(compact ? 20 : 36)
+                .frame(maxWidth: split ? width * 0.42 : nil, maxHeight: split ? .infinity : nil, alignment: .leading)
         }
-        .frame(height: compact ? 340 : 430)
+        .frame(height: compact ? 340 : (wide ? 520 : 430))
         .frame(maxWidth: .infinity)
+        .background(split ? Theme.surface : Color.clear)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .overlay(alignment: .bottomTrailing) { dots.padding(26) }
         .overlay { arrows }
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.08)))
-        .shadow(color: .black.opacity(0.45), radius: 24, y: 12)
+        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(.white.opacity(wide ? 0 : 0.08)))
+        .shadow(color: .black.opacity(wide ? 0 : 0.45), radius: 24, y: 12)
         .onHover { over in withAnimation(.easeOut(duration: 0.2)) { hovering = over } }
         .task(id: "\(index)|\(hovering)|\(items.count)") {
             guard !hovering, items.count > 1 else { return }
@@ -268,8 +391,10 @@ struct HeroCarousel: View {
                 .font(.caption.weight(.heavy))
                 .tracking(1.6)
                 .foregroundStyle(Theme.accent)
-            Text(item.cardTitle)
-                .font(.system(size: compact ? 28 : 40, weight: .heavy))
+            Text(wide ? item.cardTitle.uppercased() : item.cardTitle)
+                .font(wide
+                    ? Font.system(size: compact ? 48 : 88, weight: .heavy).width(.compressed)
+                    : Font.system(size: compact ? 28 : 40, weight: .heavy))
                 .lineLimit(2)
                 .minimumScaleFactor(0.75)
                 .shadow(color: .black.opacity(0.5), radius: 12, y: 4)
