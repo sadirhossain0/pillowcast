@@ -97,7 +97,7 @@ class AppTest {
                 shot("failed-" + what.replace(Regex("[^A-Za-z0-9]+"), "-"))
                 val c = app.player
                 fail(
-                    "Timed out waiting for $what.\n${app.phase} ${app.message}\n" +
+                    "Timed out waiting for $what.\n${app.phase} ${app.message}, ${ui.stack.map { it.page.key }}, dialog ${ui.dialog != null}\n" +
                         (c?.run { "${item?.ratingKey} at $currentTime of $duration, playing $isPlaying, buffering $isBuffering, error $errorMessage" } ?: "no player") +
                         "\n" + fake.requests.takeLast(15).joinToString("\n"),
                 )
@@ -156,7 +156,13 @@ class AppTest {
 
         // A show, and managing it as the server's owner
         rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Recently Added TV"))
-        rule.onAllNodes(hasContentDescription("Sleepy Hollow Lane")).onLast().performClick()
+        // Continue Watching has a card with this name too, which can linger outside the screen.
+        val cards = rule.onAllNodes(hasContentDescription("Sleepy Hollow Lane"))
+        val height = onMain { pillowcast.resources.displayMetrics.heightPixels }
+        val spots = cards.fetchSemanticsNodes().map { it.boundsInRoot }
+        val visible = spots.indexOfLast { it.height > 0 && it.center.y in 0f..height.toFloat() }
+        assertTrue("No card on the screen: $spots", visible >= 0)
+        cards[visible].performClick()
         see("Play Next Episode")
         shot("04-show")
         tap("Manage")
