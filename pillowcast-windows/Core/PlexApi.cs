@@ -52,6 +52,10 @@ public static class Http
 
     public static string Encode(Query items) => string.Join('&', items.Select(i => $"{WebUtility.UrlEncode(i.Key)}={WebUtility.UrlEncode(i.Value)}"));
 
+    private static int busy;
+    /// <summary>Waits a moment for what's still being sent, such as "stopped" for a video, before the app goes away.</summary>
+    public static void Finish(int milliseconds) => SpinWait.SpinUntil(() => Volatile.Read(ref busy) == 0, milliseconds);
+
     public static async Task<byte[]> Data(string url, string method = "GET", string? token = null, double seconds = 20, params IEnumerable<KeyValuePair<string, string>> extraHeaders)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) throw new PlexException("That address isn't valid.");
@@ -61,6 +65,7 @@ public static class Http
         if (token != null) request.Headers.TryAddWithoutValidation("X-Plex-Token", token);
         if (method is "POST" or "PUT") request.Content = new ByteArrayContent([]);
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
+        Interlocked.Increment(ref busy);
         try
         {
             using var response = await client.SendAsync(request, limit.Token).ConfigureAwait(false);
@@ -73,6 +78,7 @@ public static class Http
         }
         catch (OperationCanceledException) { throw new PlexException("The server took too long to answer."); }
         catch (Exception e) when (e is HttpRequestException or IOException) { throw new PlexException($"Couldn't reach the server ({e.Message})."); }
+        finally { Interlocked.Decrement(ref busy); }
     }
 
     public static async Task<JsonNode?> Node(string url, string method = "GET", string? token = null)

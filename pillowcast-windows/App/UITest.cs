@@ -215,6 +215,12 @@ internal static partial class UITest
         await Task.Delay(700);
         Press(VirtualKey.F);
         await Until("the window again", () => !window.Modes.IsFullScreen);
+        Player.Seek(3);
+        Mouse(0.5, 0.5);
+        await Until("the pointer showing", () => PointerShows);
+        await Until("the pointer hiding", () => !PointerShows);
+        Mouse(0.5, 0.45);
+        await Until("the pointer back", () => PointerShows);
 
         // Menus
         Player.Seek(3);
@@ -369,6 +375,19 @@ internal static partial class UITest
         keybd_event((byte)key, 0, extended, 0);
         keybd_event((byte)key, 0, extended | 2, 0);
         foreach (var k in with) keybd_event((byte)k, 0, 2, 0);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Pointer { public int Size, Flags; public nint Shape; public int X, Y; }
+    [LibraryImport("user32.dll")] private static partial int GetCursorInfo(ref Pointer pointer);
+
+    private static bool PointerShows
+    {
+        get
+        {
+            var pointer = new Pointer { Size = Marshal.SizeOf<Pointer>() };
+            return GetCursorInfo(ref pointer) != 0 && (pointer.Flags & 1) != 0 && pointer.Shape != 0;
+        }
     }
 
     private static void Mouse(double x, double y)

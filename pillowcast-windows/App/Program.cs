@@ -55,6 +55,7 @@ public static class Program
             _ = new App(updater, only, link);
         });
         Prefs.Flush();
+        Http.Finish(2000);
         return Environment.ExitCode;
     }
 

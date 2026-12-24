@@ -16,6 +16,15 @@ public class PlayerTest : PlexTest
     private void NextIsKnown() => Until("the next episode known", () => Player.NextItem != null);
 
     [Fact]
+    public void ClosingTheAppStillTellsPlexThatItStopped()
+    {
+        Play("212");
+        Player.Close();
+        Http.Finish(10_000);
+        Assert.Contains(Fake.Timelines, t => t["ratingKey"] == "212" && t["state"] == "stopped");
+    }
+
+    [Fact]
     public void ResumesWhereYouLeftOffAndTellsPlex()
     {
         Play("212");
