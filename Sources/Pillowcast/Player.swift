@@ -1080,6 +1080,8 @@ final class PlayerController {
 
     /// Finding the exact frame can take a second or more; a skip or a drag lands within two seconds instead.
     func seek(to seconds: Double, exactly: Bool = true) {
+        // Back to the ending, or to the start again: you're not done with this one.
+        cancelUpNext()
         let upper = duration > 1 ? duration - 1 : max(seconds, 0)
         let target = max(0, min(seconds, upper))
         currentTime = target
