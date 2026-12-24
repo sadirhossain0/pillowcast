@@ -62,11 +62,7 @@ public sealed class PlayerView
 
         root.PointerMoved += (_, e) =>
         {
-            // Also sent when something moves under a mouse that's still.
-            var at = e.GetCurrentPoint(root).Position;
-            if (Math.Abs(at.X - lastMouse.X) + Math.Abs(at.Y - lastMouse.Y) < 1) return;
-            lastMouse = at;
-            Show();
+            if (mouse.Moved(e.GetCurrentPoint(root).Position)) Show();
         };
         root.PreviewKeyDown += (_, e) => e.Handled = Key(e.Key);
         root.CharacterReceived += (_, e) => e.Handled = Character(e.Character);
@@ -129,7 +125,7 @@ public sealed class PlayerView
         return screen;
     }
 
-    private Windows.Foundation.Point lastMouse;
+    private readonly MouseWatch mouse = new();
     private long lastClick;
     private bool clickToggled;
 
@@ -656,6 +652,22 @@ public sealed class PlayerView
             ("Ctrl+Shift+M", "Mini player"), ("Ctrl+Shift+L", "Let clicks through the mini player"), ("Ctrl+Shift+T", "Keep on top"), ("Ctrl+Shift+P", "Private viewing"), ("Esc", "Leave full screen, or close the player"), ("?", "This list"),
         }) panel.Children.Add(Column(1, Label(key, 14, weight: Theme.SemiBold), Label(action, 13, Theme.Subtle)).Margin(10, 6, 10, 6));
         return panel;
+    }
+}
+
+/// <summary>
+/// Whether someone moved the mouse. Windows also says so when something moves under a mouse that's still, and when the
+/// pointer is hidden (see RefreshPointer).
+/// </summary>
+public sealed class MouseWatch
+{
+    private Windows.Foundation.Point last;
+
+    public bool Moved(Windows.Foundation.Point to)
+    {
+        if (Math.Abs(to.X - last.X) + Math.Abs(to.Y - last.Y) < 3) return false;
+        last = to;
+        return true;
     }
 }
 

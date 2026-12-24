@@ -35,7 +35,11 @@ public sealed partial class MainWindow : Window
         Root.SizeChanged += (_, _) => Ui.Resized(Root.ActualWidth, Root.ActualHeight);
         // Any movement, click or key counts as someone being awake.
         PointerEventHandler touched = (_, _) => Idle.Note();
-        Root.AddHandler(UIElement.PointerMovedEvent, touched, true);
+        var mouse = new MouseWatch();
+        Root.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, e) =>
+        {
+            if (mouse.Moved(e.GetCurrentPoint(Root).Position)) Idle.Note();
+        }), true);
         Root.AddHandler(UIElement.PointerPressedEvent, touched, true);
         Root.AddHandler(UIElement.PointerWheelChangedEvent, touched, true);
         Root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, _) => Idle.Note()), true);

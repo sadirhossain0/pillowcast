@@ -61,11 +61,14 @@ internal static unsafe partial class Native
         finally { Marshal.Release(made); }
     }
 
-    /// <summary>Has Windows look again at which pointer to show, without waiting for the mouse to move.</summary>
+    /// <summary>Moves the mouse by one pixel: only then does Windows look again at which pointer to show.</summary>
     public static void RefreshPointer()
     {
-        if (GetCursorPos(out var at) != 0) SetCursorPos(at.X, at.Y);
+        nudge = -nudge;
+        if (GetCursorPos(out var at) != 0) SetCursorPos(at.X + nudge, at.Y);
     }
+
+    private static int nudge = 1;
 
     public static void DarkTitleBar(nint window)
     {
