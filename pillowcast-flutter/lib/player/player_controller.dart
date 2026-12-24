@@ -13,6 +13,7 @@ import '../core/platform.dart';
 import '../core/plex_api.dart';
 import '../core/plex_models.dart';
 import '../core/prefs.dart';
+import '../core/recovery.dart';
 import '../core/sleep_timer.dart';
 import '../state/app_model.dart';
 import 'activity.dart';
@@ -154,6 +155,15 @@ class PlayerController extends ChangeNotifier {
   DateTime? _pausedAt;
   bool _streamLost = false;
   final _stall = StallWatch();
+  /// You (or the sleep timer) paused it, rather than the stream stopping.
+  bool _pauseRequested = false;
+  /// This stream has played, so if it fails, it's the connection and not the file.
+  bool _hasPlayed = false;
+  final _recovery = Recovery();
+  Timer? _recoveryTimer;
+  int _recoveryToken = 0;
+  double? _earlyEnd;
+  late final SleepWatch _sleepWatch;
   DateTime _lastReport = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _ticker, _upNext, _toastTimer;
   final _subs = <StreamSubscription>[];
@@ -192,7 +202,7 @@ class PlayerController extends ChangeNotifier {
       }
     }));
     _subs.add(player.stream.completed.listen((done) {
-      if (done && !_isLoading) _itemEnded();
+      if (done && !_isLoading) _streamEnded();
     }));
     _subs.add(player.stream.error.listen(_playerError));
     if (kDebugMode) {
@@ -204,6 +214,7 @@ class PlayerController extends ChangeNotifier {
     _subs.add(player.stream.tracks.listen((_) => _applyTrackChoice()));
     _subs.add(player.stream.width.listen((_) => _notify()));
     _ticker = Timer.periodic(const Duration(milliseconds: 500), (_) => _tick());
+    _sleepWatch = SleepWatch(wokeFromSleep);
 
     sleepTimer.isCounting = () => isPlaying;
     sleepTimer.onTick = _sleepTick;
@@ -253,6 +264,8 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> _begin(PlexItem newItem, double resumeAt, {PlexServer? on}) async {
     _finishSession();
+    _stopRecovery();
+    _earlyEnd = null;
     _quietKey = null;
     if (on != null) _server = on;
     item = newItem;
@@ -324,6 +337,8 @@ class PlayerController extends ChangeNotifier {
     _opened = false;
     _pausedAt = null;
     _streamLost = false;
+    _pauseRequested = false;
+    _hasPlayed = false;
     _stall.reset();
     _seekingTo = null;
     _loadingFrom = resumeAt > 3 ? resumeAt : 0;
@@ -362,8 +377,14 @@ class PlayerController extends ChangeNotifier {
     // Hardware decoding that doesn't work here: mpv falls back to software decoding by itself.
     if (isHardwareDecodingNoise(lower)) return;
     // Lost while paused: play() opens it again, rather than it starting up by itself.
-    if (_pausedAt != null) {
+    if (_pauseRequested) {
       _streamLost = true;
+      return;
+    }
+    if (_recovery.isActive) return _retryOrGiveUp();
+    if (_hasPlayed) {
+      // The connection, not the file. mpv also reports small things it gets past by itself.
+      if (isBuffering || !player.state.playing) _reconnect();
       return;
     }
     if (!isTranscoding && item != null && !_forceTranscode) {
@@ -468,8 +489,75 @@ class PlayerController extends ChangeNotifier {
 
   /// A fresh stream from the server, from the same place.
   void _reconnect() {
+    if (item == null || _server == null) return;
+    final wait = _recovery.next(DateTime.now());
+    if (wait == null) {
+      _stopRecovery();
+      return _fail('The connection to your Plex server was lost, and it isn\'t answering.');
+    }
     errorMessage = null;
-    unawaited(_restartStream());
+    isBuffering = true;
+    _pausedAt = null;
+    _streamLost = false;
+    _stall.reset();
+    _notify();
+    _recoveryTimer?.cancel();
+    final token = ++_recoveryToken;
+    _recoveryTimer = Timer(wait, () => _openAgain(token));
+  }
+
+  Future<void> _openAgain(int token) async {
+    // Its address can have changed, on another network for example.
+    final found = await app.freshServer(_server!.machineID);
+    if (_disposed || token != _recoveryToken) return;
+    if (found == null) return _reconnect();
+    _server = found;
+    // The server answers but the file doesn't play: let Plex convert it.
+    if (_recovery.attempts > 3) _forceTranscode = true;
+    _recoveryTimer = Timer(const Duration(seconds: 30), _retryOrGiveUp);
+    await _restartStream();
+  }
+
+  void _retryOrGiveUp() {
+    if (!_disposed && _recovery.isActive) _reconnect();
+  }
+
+  void _stopRecovery() {
+    _recoveryToken++;
+    _recoveryTimer?.cancel();
+    _recovery.stop();
+  }
+
+  bool get isRecovering => _recovery.isActive;
+
+  /// The error card's button.
+  void retry() {
+    _stopRecovery();
+    _reconnect();
+  }
+
+  void _streamEnded() {
+    if (_recovery.isActive) return;
+    if (_pauseRequested) {
+      _streamLost = true;
+      return;
+    }
+    if (item != null && endedEarly(position: currentTime, duration: duration, lastEarlyEnd: _earlyEnd)) {
+      _earlyEnd = currentTime;
+      return _reconnect();
+    }
+    _itemEnded();
+  }
+
+  /// The computer or phone was asleep: the stream is gone, but not your place. It waits for you to press
+  /// play, rather than starting to talk in the dark.
+  @visibleForTesting
+  void wokeFromSleep() {
+    if (_disposed || item == null || errorMessage != null) return;
+    // An Android phone plays on with its screen off, and can be slow to look at the clock.
+    if (DevicePlatform.isAndroid && isPlaying && !isBuffering) return;
+    if (isPlaying || _recovery.isActive || _isLoading) pause();
+    _streamLost = true;
   }
 
   // MARK: Time & state
@@ -511,6 +599,8 @@ class PlayerController extends ChangeNotifier {
 
   void _tick() {
     if (_disposed || !_finishLoading() || isScrubbing) return;
+    // Given up waiting for this one: another try is on its way.
+    if (_recovery.isActive && _pauseRequested) return;
     final seconds = player.state.position.inMilliseconds / 1000;
     if (!seconds.isFinite) return;
     final seekingTo = _seekingTo;
@@ -518,12 +608,19 @@ class PlayerController extends ChangeNotifier {
         (seconds - seekingTo).abs() > 2 &&
         DateTime.now().difference(_soughtAt) < const Duration(seconds: 10);
     if (!seeking) _seekingTo = null;
+    if (isPlaying && !isBuffering && seconds > _loadingFrom + 0.3) {
+      _hasPlayed = true;
+      if (_recovery.isActive) {
+        _recoveryTimer?.cancel();
+        _recovery.recovered(DateTime.now());
+      }
+    }
     if (!seeking && (seconds - currentTime).abs() > 0.05) {
       currentTime = seconds;
       _notify();
     }
     // Only once the stream has loaded, so a server that is down isn't asked over and over.
-    if (_stall.update(stalled: isPlaying && isBuffering, now: DateTime.now())) {
+    if (_stall.update(stalled: isPlaying && isBuffering && !_recovery.isActive, now: DateTime.now())) {
       _reconnect();
       return;
     }
@@ -639,8 +736,12 @@ class PlayerController extends ChangeNotifier {
     pausedBySleepTimer = false;
     _quietKey = null;
     noteActivity();
+    if (_recovery.isActive) return;
+    _pauseRequested = false;
     final pausedAt = _pausedAt;
-    if (pausedAt != null && (_streamLost || DateTime.now().difference(pausedAt) > reconnectAfterPause)) {
+    if (errorMessage != null && item != null) {
+      retry();
+    } else if (_streamLost || (pausedAt != null && DateTime.now().difference(pausedAt) > reconnectAfterPause)) {
       _reconnect();
     } else {
       player.play();
@@ -648,7 +749,17 @@ class PlayerController extends ChangeNotifier {
     _updateBedtimeLook();
   }
 
-  void pause() => player.pause();
+  void pause() {
+    _pauseRequested = true;
+    if (_recovery.isActive) {
+      // Stop trying; pressing play tries again.
+      _stopRecovery();
+      _streamLost = true;
+      isBuffering = false;
+      _notify();
+    }
+    player.pause();
+  }
 
   /// False while the app is in the background with the screen off: decodes sound only, which saves battery.
   bool videoOutput = true;
@@ -658,7 +769,7 @@ class PlayerController extends ChangeNotifier {
     await player.setVideoTrack(on ? VideoTrack.auto() : VideoTrack.no());
   }
 
-  void togglePlayPause() => isPlaying ? pause() : play();
+  void togglePlayPause() => isPlaying || _recovery.isActive ? pause() : play();
 
   /// One more stretch: adds to a running timer, or after the timer paused playback, plays on with a fresh one.
   void snooze() {
@@ -853,7 +964,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   void _sleepTimerFired() {
-    player.pause();
+    pause();
     cancelUpNext();
     _endStillWatching();
     pausedBySleepTimer = true;
@@ -1118,6 +1229,8 @@ class PlayerController extends ChangeNotifier {
     _ticker?.cancel();
     _upNext?.cancel();
     _toastTimer?.cancel();
+    _recoveryTimer?.cancel();
+    _sleepWatch.dispose();
     for (final s in _subs) {
       s.cancel();
     }

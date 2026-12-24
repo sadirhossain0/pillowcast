@@ -90,6 +90,14 @@ final class AppModel {
     func bootstrap() async {
         guard !didBootstrap else { return }
         didBootstrap = true
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            onMain {
+                guard let self else { return }
+                Task { await self.wokeFromSleep() }
+            }
+        }
         accountToken = Keychain.read(Self.tokenAccount)
         token = Keychain.read(Self.profileTokenAccount) ?? accountToken
         activeProfileUUID = UserDefaults.standard.string(forKey: Self.activeProfileKey)
@@ -227,6 +235,28 @@ final class AppModel {
         if connectedServers.isEmpty {
             let names = servers.map(\.name).joined(separator: " and ")
             phase = .failed("Couldn't reach \(names). \(servers.first?.error ?? "")")
+        }
+    }
+
+    /// The server, if it answers now. Looks for it again when it doesn't: its address can have changed.
+    func freshServer(_ id: String) async -> PlexServer? {
+        if let known = server(id: id),
+           (try? await HTTP.data(known.url("/identity"), token: known.token, timeout: 5)) != nil { return known }
+        await reconnect(id)
+        return server(id: id)
+    }
+
+    /// The network takes a moment to come back after sleep.
+    private func wokeFromSleep() async {
+        for wait in [3, 5, 10, 20] {
+            try? await Task.sleep(for: .seconds(wait))
+            var missing = false
+            for state in servers {
+                let before = state.connection?.baseURL
+                let found = await freshServer(state.id)
+                if found == nil { missing = true } else if found?.baseURL != before { refresh() }
+            }
+            if !missing { return }
         }
     }
 

@@ -379,6 +379,20 @@ final class PlayerController {
     @ObservationIgnored private var streamHasPlayed = false
     @ObservationIgnored private var streamLost = false
     @ObservationIgnored private var stallTask: Task<Void, Never>?
+    /// You (or the sleep timer) paused it, rather than the stream stopping.
+    @ObservationIgnored private var pauseRequested = false
+    /// Until when to keep trying to get a lost stream back; nil when nothing is lost. After waking from
+    /// sleep the network can take a while to return, so one try isn't enough.
+    @ObservationIgnored private var recoveryEnds: Date?
+    @ObservationIgnored private var recoveryAttempts = 0
+    @ObservationIgnored private var recoveredAt = Date.distantPast
+    @ObservationIgnored private var recoveryTask: Task<Void, Never>?
+    /// Where the stream last stopped before the end of the video.
+    @ObservationIgnored private var earlyEnd: Double?
+    @ObservationIgnored private var failObserver: NSObjectProtocol?
+    @ObservationIgnored private var sleepObservers: [NSObjectProtocol] = []
+    /// Checks a server is there, looking for it again if its address has changed.
+    @ObservationIgnored var freshServer: ((String) async -> PlexServer?)?
     /// The seek under way: until it lands, AVPlayer still reports the old position.
     @ObservationIgnored private var activeSeek: UUID?
     @ObservationIgnored private var lastReport = Date.distantPast
@@ -430,6 +444,13 @@ final class PlayerController {
         ) { [weak self] time in
             let seconds = time.seconds
             onMain { self?.tick(seconds) }
+        }
+
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification] {
+            sleepObservers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                onMain { self?.macSleptOrWoke() }
+            })
         }
 
         sleepTimer.isCounting = { [weak self] in self?.player.timeControlStatus == .playing }
@@ -519,6 +540,8 @@ final class PlayerController {
 
     private func begin(_ newItem: PlexItem, resumeAt: Double, on newServer: PlexServer? = nil) {
         finishSession()
+        stopRecovery()
+        earlyEnd = nil
         quietKey = nil
         if let newServer { server = newServer }
         item = newItem
@@ -577,6 +600,7 @@ final class PlayerController {
         pausedAt = nil
         streamHasPlayed = false
         streamLost = false
+        pauseRequested = false
         activeSeek = nil
         sessionID = UUID().uuidString
         let quality = StreamQuality.current
@@ -599,7 +623,7 @@ final class PlayerController {
                 let refusal = await server.transcodeRefusal(ratingKey: ratingKey, session: session, quality: quality)
                 guard let self, !self.isShutDown, self.sessionID == session else { return }
                 if let refusal {
-                    self.fail(refusal)
+                    if self.recoveryEnds != nil { self.reconnect() } else { self.fail(refusal) }
                 } else {
                     let start = self.seekWhileAwaiting ?? position
                     self.startPlayback(url: url, headers: server.streamHeaders(session: session), resumeAt: start)
@@ -641,7 +665,7 @@ final class PlayerController {
         pendingSeek = resumeAt > 3 ? resumeAt : nil
         player.replaceCurrentItem(with: playerItem)
         // When resuming, wait for the seek so the start of the video doesn't flash by first.
-        if pendingSeek == nil { player.play() }
+        if pendingSeek == nil, !pauseRequested { player.play() }
     }
 
     private func observe(_ playerItem: AVPlayerItem) {
@@ -663,7 +687,16 @@ final class PlayerController {
         ) { [weak self] _ in
             onMain {
                 guard let self, !self.isAwaitingServer else { return }
-                self.itemEnded()
+                self.streamEnded()
+            }
+        }
+        if let failObserver { NotificationCenter.default.removeObserver(failObserver) }
+        failObserver = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: playerItem, queue: .main
+        ) { [weak self] _ in
+            onMain {
+                guard let self, !self.isAwaitingServer else { return }
+                self.itemStatusChanged(.failed, error: nil)
             }
         }
     }
@@ -680,27 +713,28 @@ final class PlayerController {
                     toleranceBefore: .zero, toleranceAfter: .zero
                 ) { [weak self] _ in
                     onMain {
-                        self?.pendingSeek = nil
-                        self?.player.play()
+                        guard let self else { return }
+                        self.pendingSeek = nil
+                        if !self.pauseRequested { self.player.play() }
                     }
                 }
             }
             updateNowPlaying()
         case .failed:
             // Lost while paused: play() opens it again, rather than it starting up by itself.
-            if pausedAt != nil {
+            if pauseRequested || (pausedAt.map { -$0.timeIntervalSinceNow > 2 } ?? false) {
                 streamLost = true
+                return
+            }
+            // It was playing, or was being opened again: it's the connection, not the file.
+            if streamHasPlayed || recoveryEnds != nil {
+                reconnect()
                 return
             }
             // A file that looked playable directly may still trip AVPlayer up: retry once through Plex's transcoder.
             if !isTranscoding, item != nil, !forceTranscode {
                 forceTranscode = true
                 startStream(at: currentTime)
-                return
-            }
-            // It was playing, so the server has dropped it: ask for a new one.
-            if streamHasPlayed {
-                reconnect()
                 return
             }
             fail(playbackFailureMessage(error))
@@ -761,11 +795,16 @@ final class PlayerController {
         case .playing:
             streamHasPlayed = true
             pausedAt = nil
+            if recoveryEnds != nil {
+                recoveryEnds = nil
+                recoveredAt = Date()
+                recoveryTask?.cancel()
+            }
         case .paused:
             if streamHasPlayed, pausedAt == nil { pausedAt = Date() }
         case .waitingToPlayAtSpecifiedRate:
             pausedAt = nil
-            guard streamHasPlayed else { return }
+            guard streamHasPlayed, recoveryEnds == nil else { return }
             let session = sessionID
             stallTask = Task { [weak self] in
                 try? await Task.sleep(for: Self.reconnectAfterStall)
@@ -779,11 +818,87 @@ final class PlayerController {
         }
     }
 
-    /// A fresh stream from the server, from the same place.
+    /// A fresh stream from the server, from the same place. Keeps trying for a few minutes, waiting longer each time.
     private func reconnect() {
+        guard item != nil, let id = server?.machineID else { return }
+        if let recoveryEnds {
+            guard recoveryEnds > Date() else {
+                stopRecovery()
+                fail("The connection to your Plex server was lost, and it isn't answering.")
+                return
+            }
+        } else {
+            // Lost again right after coming back: carry on counting, so it isn't opened over and over.
+            if -recoveredAt.timeIntervalSinceNow > 30 { recoveryAttempts = 0 }
+            recoveryEnds = Date().addingTimeInterval(180)
+        }
+        let delays: [Double] = [0, 2, 4, 8, 15]
+        let delay = delays[min(recoveryAttempts, delays.count - 1)]
+        recoveryAttempts += 1
         errorMessage = nil
         isBuffering = true
-        restartStream(at: currentTime)
+        pausedAt = nil
+        streamLost = false
+        stallTask?.cancel()
+        recoveryTask?.cancel()
+        recoveryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, let self else { return }
+            if let freshServer = self.freshServer {
+                let found = await freshServer(id)
+                guard !Task.isCancelled else { return }
+                guard let found else {
+                    self.reconnect()
+                    return
+                }
+                self.server = found
+            }
+            // The server answers but the file doesn't play: let Plex convert it.
+            if self.recoveryAttempts > 3 { self.forceTranscode = true }
+            self.restartStream(at: self.currentTime)
+            try? await Task.sleep(for: .seconds(30))
+            guard !Task.isCancelled, self.recoveryEnds != nil else { return }
+            self.reconnect()
+        }
+    }
+
+    private func stopRecovery() {
+        recoveryTask?.cancel()
+        recoveryTask = nil
+        recoveryEnds = nil
+        recoveryAttempts = 0
+    }
+
+    /// The error card's button; nil when there's nothing to try again.
+    var retry: (() -> Void)? {
+        guard item != nil, server != nil else { return nil }
+        return { [weak self] in
+            self?.stopRecovery()
+            self?.reconnect()
+        }
+    }
+
+    /// A dropped connection can look like the end of the video. A stream that stops twice in the same
+    /// place really is that short.
+    private func streamEnded() {
+        guard recoveryEnds == nil else { return }
+        let missing = duration - currentTime
+        if item != nil, duration > 0, missing > max(15, duration * 0.02),
+           earlyEnd.map({ abs($0 - currentTime) >= 5 }) ?? true
+        {
+            earlyEnd = currentTime
+            reconnect()
+            return
+        }
+        itemEnded()
+    }
+
+    /// The stream won't survive the Mac sleeping, but your place does. It waits for you to press play,
+    /// rather than starting to talk when the lid opens.
+    private func macSleptOrWoke() {
+        guard !isShutDown, item != nil, errorMessage == nil else { return }
+        if isPlaying || recoveryEnds != nil || isAwaitingServer { pause() }
+        streamLost = true
     }
 
     private func tick(_ seconds: Double) {
@@ -885,21 +1000,37 @@ final class PlayerController {
         }
         pausedBySleepTimer = false
         quietKey = nil
-        // Already being opened: it plays as soon as it's ready.
-        if isAwaitingServer, errorMessage == nil { return }
-        if let pausedAt, streamLost || -pausedAt.timeIntervalSinceNow > Self.reconnectAfterPause {
+        if recoveryEnds != nil { return }
+        pauseRequested = false
+        if errorMessage != nil, let retry {
+            retry()
+            return
+        }
+        if streamLost || (pausedAt.map { -$0.timeIntervalSinceNow > Self.reconnectAfterPause } ?? false) {
             reconnect()
             return
         }
+        // Already being opened: it plays as soon as it's ready.
+        if isAwaitingServer, errorMessage == nil { return }
         player.play()
     }
 
     func pause() {
+        pauseRequested = true
+        if recoveryEnds != nil {
+            // Stop trying; pressing play tries again.
+            stopRecovery()
+            streamLost = true
+            // Whatever was being opened no longer counts.
+            sessionID = UUID().uuidString
+            isAwaitingServer = false
+            isBuffering = false
+        }
         player.pause()
     }
 
     func togglePlayPause() {
-        isPlaying ? pause() : play()
+        isPlaying || recoveryEnds != nil ? pause() : play()
     }
 
     /// One more stretch: adds to a running timer, or after the timer paused playback, plays on with a fresh one.
@@ -1194,7 +1325,7 @@ final class PlayerController {
     }
 
     private func sleepTimerFired() {
-        player.pause()
+        pause()
         cancelUpNext()
         endStillWatching()
         pausedBySleepTimer = true
@@ -1568,6 +1699,7 @@ final class PlayerController {
         PlayerRegistry.shared.remove(self)
         toastTask?.cancel()
         stallTask?.cancel()
+        stopRecovery()
         cancelUpNext()
         sleepTimer.cancel()
         finishSession()
@@ -1583,6 +1715,8 @@ final class PlayerController {
         itemObservations.forEach { $0.invalidate() }
         pipObservation?.invalidate()
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        if let failObserver { NotificationCenter.default.removeObserver(failObserver) }
+        sleepObservers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
         windowObservers.forEach { NotificationCenter.default.removeObserver($0) }
         for (command, target) in remoteTargets { command.removeTarget(target) }
         remoteTargets = []
