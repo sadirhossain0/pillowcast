@@ -370,7 +370,7 @@ class PlayerController(private val app: AppModel, val engine: Engine, private va
             if (found != null) {
                 server = found
                 // The server answers but the file doesn't play: let Plex convert it.
-                if (recovery.attempts > 3) forceTranscode = true
+                if (recovery.openedInVain()) forceTranscode = true
                 startStream()
                 delay(30_000)
             }

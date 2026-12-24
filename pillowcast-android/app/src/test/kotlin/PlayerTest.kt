@@ -149,9 +149,11 @@ class PlayerTest : PlexTest() {
         fake.asleep = true
         engine.stall()
         until("a server that's gone") { app.offlineServers.isNotEmpty() }
+        pass(60_000)
         assertNull(player.errorMessage)
         fake.asleep = false
         until("playing on", step = 250) { engine.opened.size == 2 && player.currentTime > 15.5 }
+        assertFalse("the file was never the problem", player.isTranscoding)
     }
 
     @Test

@@ -96,6 +96,9 @@ class CoreTest : AppTest() {
         r.recovered(501_000)
         assertFalse(r.isActive)
         assertEquals("lost again straight away: keeps counting", 2000L, r.next(502_000))
+        assertEquals("only tries the server answered count", listOf(false, false, false, true), List(4) { r.openedInVain() })
+        r.stop()
+        assertFalse(r.openedInVain())
     }
 
     @Test

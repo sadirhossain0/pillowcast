@@ -20,8 +20,8 @@ class Recovery {
 
     private var ends: Long? = null
     private var recoveredAt: Long? = null
-    var attempts = 0
-        private set
+    private var attempts = 0
+    private var opened = 0
 
     val isActive get() = ends != null
 
@@ -30,7 +30,10 @@ class Recovery {
         val ends = ends
         if (ends == null) {
             // Lost again right after coming back: carry on counting, so it isn't opened over and over.
-            if (recoveredAt?.let { now - it > 30_000 } != false) attempts = 0
+            if (recoveredAt?.let { now - it > 30_000 } != false) {
+                attempts = 0
+                opened = 0
+            }
             this.ends = now + LIMIT
         } else if (now > ends) {
             stop()
@@ -38,6 +41,12 @@ class Recovery {
         }
         return delays[min(attempts++, delays.size - 1)]
     }
+
+    /**
+     * Call when opening the stream again. True once the server has answered several times and it still doesn't play,
+     * so it's the file. Tries while the server was away say nothing about that.
+     */
+    fun openedInVain() = ++opened > 3
 
     fun recovered(now: Long) {
         ends = null
@@ -48,6 +57,7 @@ class Recovery {
         ends = null
         recoveredAt = null
         attempts = 0
+        opened = 0
     }
 }
 
