@@ -87,7 +87,7 @@ struct PlayerWindowView: View {
             }
 
             if let message = controller.errorMessage {
-                PlaybackErrorCard(message: message) { controller.window?.performClose(nil) }
+                PlaybackErrorCard(message: message, retry: controller.retry) { controller.window?.performClose(nil) }
             }
         }
         .ignoresSafeArea()
@@ -120,6 +120,7 @@ struct PlayerWindowView: View {
         .task {
             controller.onClose = { [app] in app.playbackDidEnd() }
             controller.serverLookup = { [app] id in app.server(id: id) }
+            controller.freshServer = { [app] id in await app.freshServer(id) }
             await controller.load(request, server: app.server(id: request.serverID))
             poke()
         }
@@ -1115,6 +1116,7 @@ struct PiPPlaceholder: View {
 
 struct PlaybackErrorCard: View {
     let message: String
+    let retry: (() -> Void)?
     let close: () -> Void
 
     var body: some View {
@@ -1128,9 +1130,12 @@ struct PlaybackErrorCard: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 380)
-            Button("Close", action: close)
-                .controlSize(.large)
-                .padding(.top, 4)
+            HStack(spacing: 10) {
+                if let retry { Button("Try Again", action: retry).buttonStyle(.borderedProminent) }
+                Button("Close", action: close)
+            }
+            .controlSize(.large)
+            .padding(.top, 4)
         }
         .padding(28)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))

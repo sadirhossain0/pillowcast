@@ -247,7 +247,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                     _FadingBanner(c: c, compact: mini),
                   if (c.pausedBySleepTimer && !mini) _SleptCard(c: c),
                   if (c.toast != null) _Toast(text: c.toast!, compact: mini),
-                  if (c.errorMessage != null) _ErrorCard(message: c.errorMessage!),
+                  if (c.errorMessage != null) _ErrorCard(message: c.errorMessage!, onRetry: c.item == null ? null : c.retry),
                 ],
               ]),
             ),
@@ -1011,8 +1011,9 @@ class _Toast extends StatelessWidget {
 }
 
 class _ErrorCard extends StatelessWidget {
-  const _ErrorCard({required this.message});
+  const _ErrorCard({required this.message, this.onRetry});
   final String message;
+  final VoidCallback? onRetry;
   @override
   Widget build(BuildContext context) => Center(
         child: _Card(
@@ -1022,7 +1023,10 @@ class _ErrorCard extends StatelessWidget {
             const SizedBox(height: 10),
             Text(message, textAlign: TextAlign.center),
             const SizedBox(height: 16),
-            FilledButton(autofocus: true, onPressed: () => Navigator.of(context).maybePop(), child: const Text('Close')),
+            Row(mainAxisSize: MainAxisSize.min, spacing: 12, children: [
+              if (onRetry != null) FilledButton(autofocus: true, onPressed: onRetry, child: const Text('Try Again')),
+              TextButton(autofocus: onRetry == null, onPressed: () => Navigator.of(context).maybePop(), child: const Text('Close')),
+            ]),
           ]),
         ),
       );

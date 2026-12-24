@@ -9,6 +9,7 @@ import '../core/links.dart';
 import '../core/plex_api.dart';
 import '../core/plex_models.dart';
 import '../core/prefs.dart';
+import '../core/recovery.dart';
 
 /// One of the account's servers and how connecting to it went.
 class ServerState {
@@ -28,9 +29,13 @@ enum Phase { starting, signedOut, awaitingApproval, loading, ready, failed }
 
 /// Sign-in, servers, libraries and profiles: everything the browsing screens need.
 class AppModel extends ChangeNotifier {
-  AppModel({SecretStore? secrets, this.openBrowser}) : _secrets = secrets ?? SecretStore();
+  AppModel({SecretStore? secrets, this.openBrowser}) : _secrets = secrets ?? SecretStore() {
+    _sleepWatch = SleepWatch(() => unawaited(_wokeFromSleep()));
+  }
 
   final SecretStore _secrets;
+  late final SleepWatch _sleepWatch;
+  bool _disposed = false;
   /// Opens the Plex sign-in page. Tests leave the browser closed.
   final Future<void> Function(Uri)? openBrowser;
 
@@ -245,6 +250,29 @@ class AppModel extends ChangeNotifier {
     state.isConnecting = false;
   }
 
+  /// The server, if it answers now. Looks for it again when it doesn't: its address can have changed.
+  Future<PlexServer?> freshServer(String id) async {
+    final known = serverById(id);
+    if (known != null) {
+      try {
+        await Http.data(known.url('/identity'), token: known.token, timeout: const Duration(seconds: 5));
+        return known;
+      } catch (_) {}
+    }
+    await reconnect(id);
+    return serverById(id);
+  }
+
+  /// The network takes a moment to come back after sleep.
+  Future<void> _wokeFromSleep() async {
+    for (final wait in [3, 5, 10, 20]) {
+      await Future<void>.delayed(Duration(seconds: wait));
+      if (_disposed || _token == null || servers.isEmpty) return;
+      final found = await Future.wait([for (final s in [...servers]) freshServer(s.id)]);
+      if (_disposed || found.every((s) => s != null)) return;
+    }
+  }
+
   /// Tries a server that didn't answer again.
   Future<void> reconnect(String id) async {
     final token = _token;
@@ -393,6 +421,8 @@ class AppModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    _sleepWatch.dispose();
     _pinPoll?.cancel();
     notices.close();
     super.dispose();

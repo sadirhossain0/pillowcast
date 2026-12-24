@@ -221,6 +221,25 @@ void main() {
     expect(c.currentTime, lessThan(pausedPosition + 10));
     expect(c.errorMessage, isNull);
 
+    // ---- Waking from sleep, before the network is back
+    final beforeSleep = c.currentTime;
+    fake.offline = true;
+    // A phone playing with its screen off isn't asleep, so there it has to be paused already.
+    if (DevicePlatform.isAndroid && !DevicePlatform.isTV) {
+      c.pause();
+      await pumpUntil(tester, () => !c.isPlaying, 'pausing before sleep');
+    }
+    c.wokeFromSleep();
+    await pumpUntil(tester, () => !c.isPlaying, 'pausing after sleep');
+    c.play();
+    await tester.pump(const Duration(seconds: 4));
+    expect(c.errorMessage, isNull);
+    expect(c.isRecovering, isTrue);
+    expect(c.item?.ratingKey, '212');
+    fake.offline = false;
+    await pumpUntil(tester, () => c.isPlaying && !c.isRecovering && c.currentTime > beforeSleep + 0.3, 'playing on after sleep', timeout: 40);
+    expect(c.currentTime, lessThan(beforeSleep + 10));
+
     // ---- Still watching?
     // Nobody has touched anything for a while…
     Activity.lastInput = DateTime.now().subtract(const Duration(minutes: 5));
