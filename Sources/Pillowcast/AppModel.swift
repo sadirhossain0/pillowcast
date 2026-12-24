@@ -123,8 +123,10 @@ final class AppModel {
                 // Poll for up to ten minutes while they sign in.
                 for _ in 0..<300 {
                     try await Task.sleep(for: .seconds(2))
-                    let status = try await PlexTV.checkPin(pin.id)
-                    if let newToken = status.authToken, !newToken.isEmpty {
+                    // One check that doesn't get through isn't the end of it: the next one may.
+                    let status = try? await PlexTV.checkPin(pin.id)
+                    try Task.checkCancellation()
+                    if let newToken = status?.authToken, !newToken.isEmpty {
                         token = newToken
                         accountToken = newToken
                         Keychain.save(newToken, account: Self.tokenAccount)
@@ -152,6 +154,7 @@ final class AppModel {
     func signOut() {
         authLog.info("Signed out")
         pinTask?.cancel()
+        session += 1
         Keychain.delete(Self.tokenAccount)
         clearProfile()
         for key in [Self.serverURIsKey, Self.legacyServerIDKey, Self.legacyServerURIKey] {
@@ -167,6 +170,9 @@ final class AppModel {
 
     // MARK: Servers
 
+    /// Counts sign-ins and profile switches: what was still being looked up for an earlier one is left alone.
+    @ObservationIgnored private var session = 0
+
     /// Finds the account's servers and connects to all of them at once. The app opens as soon as
     /// the first one answers; slower servers join in when they're ready.
     func loadServers() async {
@@ -174,13 +180,18 @@ final class AppModel {
             phase = .signedOut
             return
         }
+        session += 1
+        let now = session
         phase = .loading("Finding your Plex servers…")
         let resources: [PlexResource]
         do {
             async let account = PlexTV.user(token: token)
             resources = try await PlexTV.resources(token: token).filter(\.isServer)
-            user = try? await account
+            let someone = try? await account
+            guard now == session else { return }
+            user = someone
         } catch PlexError.http(let code) where code == 401 || code == 422 {
+            guard now == session else { return }
             if activeProfileUUID != nil, accountToken != nil {
                 authLog.notice("plex.tv turned down the profile's sign-in (HTTP \(code)): going back to the account")
                 clearProfile()
@@ -192,6 +203,7 @@ final class AppModel {
             }
             return
         } catch {
+            guard now == session else { return }
             phase = .failed("Couldn't reach plex.tv. \(error.localizedDescription)")
             return
         }
@@ -219,6 +231,7 @@ final class AppModel {
                 group.addTask { await Self.connect(resource, token: token, preferredURI: preferred) }
             }
             for await result in group {
+                guard now == session else { return }
                 guard let index = servers.firstIndex(where: { $0.id == result.id }) else { continue }
                 withAnimation(.snappy) { servers[index] = result }
                 if let connection = result.connection {
@@ -230,6 +243,7 @@ final class AppModel {
                 }
             }
         }
+        guard now == session else { return }
         UserDefaults.standard.set(saved, forKey: Self.serverURIsKey)
 
         if connectedServers.isEmpty {
@@ -266,7 +280,7 @@ final class AppModel {
         servers[index].isConnecting = true
         servers[index].error = nil
         let result = await Self.connect(servers[index].resource, token: token, preferredURI: nil)
-        guard let index = servers.firstIndex(where: { $0.id == id }) else { return }
+        guard token == self.token, let index = servers.firstIndex(where: { $0.id == id }) else { return }
         withAnimation(.snappy) { servers[index] = result }
     }
 
@@ -292,7 +306,9 @@ final class AppModel {
 
     func loadProfiles() async {
         guard let accountToken else { return }
-        profiles = (try? await PlexTV.homeUsers(token: accountToken)) ?? []
+        let found = (try? await PlexTV.homeUsers(token: accountToken)) ?? []
+        // Signed out, or in as someone else, meanwhile.
+        if accountToken == self.accountToken { profiles = found }
     }
 
     /// The profile in use: the one switched to, else the account's own (admin) profile.
