@@ -460,6 +460,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Updater.shared.start()
     }
 
+    /// Quitting while a video plays: Plex hears that it stopped, and where, before Pillowcast goes away.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        PlayerRegistry.shared.players.forEach { $0.shutdown() }
+        let farewells = PlayerController.farewells
+        guard !farewells.isEmpty else { return .terminateNow }
+        var answered = false
+        func quit() {
+            guard !answered else { return }
+            answered = true
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        Task {
+            for farewell in farewells { await farewell.value }
+            quit()
+        }
+        Task {
+            // A server that doesn't answer isn't waited for.
+            try? await Task.sleep(for: .seconds(2))
+            quit()
+        }
+        return .terminateLater
+    }
+
     /// A downloaded update replaces the app once it has quit.
     func applicationWillTerminate(_ notification: Notification) {
         Updater.shared.installOnQuit()

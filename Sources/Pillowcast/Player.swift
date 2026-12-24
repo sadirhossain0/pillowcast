@@ -502,6 +502,7 @@ final class PlayerController {
     // MARK: Loading
 
     func load(_ request: PlayRequest, server: PlexServer?) async {
+        guard !isShutDown else { return }
         setUpIfNeeded()
         PlayerRegistry.shared.add(self)
         isPrivate = request.isPrivate
@@ -539,6 +540,8 @@ final class PlayerController {
     }
 
     private func begin(_ newItem: PlexItem, resumeAt: Double, on newServer: PlexServer? = nil) {
+        // The window was closed while the server was answering: nothing may start playing without one.
+        guard !isShutDown else { return }
         finishSession()
         stopRecovery()
         earlyEnd = nil
@@ -595,7 +598,7 @@ final class PlayerController {
     }
 
     private func startStream(at position: Double) {
-        guard let server, let item else { return }
+        guard let server, let item, !isShutDown else { return }
         stallTask?.cancel()
         pausedAt = nil
         streamHasPlayed = false
@@ -707,6 +710,8 @@ final class PlayerController {
             if duration <= 0, let seconds = player.currentItem?.duration.seconds, seconds.isFinite {
                 duration = seconds
             }
+            // Opened while paused, it just waits.
+            if pauseRequested { isBuffering = false }
             if let target = pendingSeek {
                 player.seek(
                     to: CMTime(seconds: target, preferredTimescale: 600),
@@ -952,12 +957,16 @@ final class PlayerController {
         }
     }
 
-    private func report(state: String) {
-        guard !isPrivate, let server, let item, item.ratingKey != quietKey else { return }
+    /// What was last sent to servers about videos that stopped. Quitting waits a moment for it.
+    private(set) static var farewells: [Task<Void, Never>] = []
+
+    @discardableResult
+    private func report(state: String) -> Task<Void, Never>? {
+        guard !isPrivate, let server, let item, item.ratingKey != quietKey else { return nil }
         lastReport = Date()
         let time = Int(currentTime * 1000), total = Int(duration * 1000)
         let session = sessionID, key = item.ratingKey
-        Task.detached {
+        return Task.detached {
             await server.reportTimeline(ratingKey: key, state: state, timeMs: time, durationMs: total, session: session)
         }
     }
@@ -1212,20 +1221,28 @@ final class PlayerController {
     func selectAudio(_ id: Int) {
         guard id != selectedAudioID, let server, let part = item?.media.first?.parts.first else { return }
         selectedAudioID = id
-        let position = currentTime
-        Task {
-            try? await server.selectStreams(partID: part.id, audioID: id, subtitleID: nil)
-            restartStream(at: position)
-        }
+        changeTracks { try? await server.selectStreams(partID: part.id, audioID: id, subtitleID: nil) }
     }
 
     func selectSubtitle(_ id: Int?) {
         guard id != selectedSubtitleID, let server, let part = item?.media.first?.parts.first else { return }
         selectedSubtitleID = id
-        let position = currentTime
+        changeTracks { try? await server.selectStreams(partID: part.id, audioID: nil, subtitleID: id ?? 0) }
+    }
+
+    /// Opens the stream again with the new choice, unless another video has started meanwhile. A paused video stays paused.
+    private func changeTracks(_ save: @escaping () async -> Void) {
+        let key = item?.id
         Task {
-            try? await server.selectStreams(partID: part.id, audioID: nil, subtitleID: id ?? 0)
-            restartStream(at: position)
+            await save()
+            guard !isShutDown, item?.id == key else { return }
+            let wasPaused = pauseRequested || pausedAt != nil
+            restartStream(at: currentTime)
+            if wasPaused {
+                pause()
+                // The new stream is dropped after a while too.
+                pausedAt = Date()
+            }
         }
     }
 
@@ -1297,10 +1314,13 @@ final class PlayerController {
         guard let next = nextItem, let current = server else { return }
         let target = mixServer(for: next) ?? current
         let fromStart = isSleepMix
+        let leaving = item?.id
         isBuffering = true
         Task {
             do {
                 let full = try await target.metadata(next.ratingKey)
+                // Pressed twice: one step forward, not two.
+                guard item?.id == leaving else { return }
                 begin(full, resumeAt: fromStart ? 0 : Double(full.viewOffset ?? 0) / 1000, on: target)
             } catch {
                 fail(error.localizedDescription)
@@ -1687,10 +1707,10 @@ final class PlayerController {
     /// Reports the final position and stops the server's transcode for the current item.
     private func finishSession() {
         guard item != nil, let server else { return }
-        report(state: "stopped")
+        Self.farewells = [report(state: "stopped")].compactMap { $0 } + Self.farewells.prefix(4)
         if isTranscoding {
             let session = sessionID
-            Task.detached { await server.stopTranscode(session: session) }
+            Self.farewells.insert(Task.detached { await server.stopTranscode(session: session) }, at: 0)
         }
     }
 
