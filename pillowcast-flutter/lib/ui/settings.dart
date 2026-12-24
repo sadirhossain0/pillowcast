@@ -29,7 +29,7 @@ class SettingsScreen extends StatelessWidget {
     Widget section(String title, List<Widget> children) => Padding(
           padding: const EdgeInsets.only(top: 24),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title.toUpperCase(), style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700, letterSpacing: 1.2, fontSize: 12)),
+            Text(title.toUpperCase(), style: TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700, letterSpacing: 1.2, fontSize: 12)),
             const SizedBox(height: 6),
             Container(
               decoration: BoxDecoration(color: AppTheme.card, borderRadius: BorderRadius.circular(14)),
@@ -61,6 +61,10 @@ class SettingsScreen extends StatelessWidget {
       padding: EdgeInsets.fromLTRB(pad, 24, pad, 48),
       children: [
         Text('Settings', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+        section('Look', [
+          choice('Look', Look.named(prefs.getString(Prefs.look)), [for (final l in Look.values) (l, l.title)],
+              (l) => prefs.setString(Prefs.look, l.name)),
+        ]),
         section('Account', [
           ListTile(
             leading: const Icon(Icons.account_circle_outlined),

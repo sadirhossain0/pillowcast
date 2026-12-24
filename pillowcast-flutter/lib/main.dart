@@ -66,9 +66,25 @@ class _PillowcastAppState extends State<PillowcastApp> {
   StreamSubscription? _links, _notices;
   late final _runner = LinkRunner(widget.app);
 
+  /// Colours are read straight from [AppTheme], so everything on screen is drawn again when the look changes.
+  void _lookChanged() {
+    final look = Look.named(Prefs.instance.getString(Prefs.look));
+    if (look == AppTheme.look || !mounted) return;
+    AppTheme.look = look;
+    void redraw(Element e) {
+      e.markNeedsBuild();
+      e.visitChildren(redraw);
+    }
+
+    setState(() {});
+    context.visitChildElements(redraw);
+  }
+
   @override
   void initState() {
     super.initState();
+    AppTheme.look = Look.named(Prefs.instance.getString(Prefs.look));
+    Prefs.instance.addListener(_lookChanged);
     _notices = widget.app.notices.stream.listen((text) {
       _messenger.currentState?.showSnackBar(SnackBar(content: Text(text)));
     });
@@ -98,6 +114,7 @@ class _PillowcastAppState extends State<PillowcastApp> {
 
   @override
   void dispose() {
+    Prefs.instance.removeListener(_lookChanged);
     _links?.cancel();
     _notices?.cancel();
     super.dispose();

@@ -311,7 +311,7 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
       subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         ?summary,
         const SizedBox(height: 2),
-        Text(s.value.isEmpty ? 'Not set' : s.value, style: const TextStyle(color: AppTheme.accent)),
+        Text(s.value.isEmpty ? 'Not set' : s.value, style: TextStyle(color: AppTheme.accent)),
       ]),
       trailing: const Icon(Icons.edit_outlined, size: 18),
       onTap: () => _type(s),
@@ -321,7 +321,7 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
   Widget _heading(String text) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 26, 16, 4),
         child: Text(text.toUpperCase(),
-            style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700, letterSpacing: 1.2, fontSize: 12)),
+            style: TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700, letterSpacing: 1.2, fontSize: 12)),
       );
 
   @override

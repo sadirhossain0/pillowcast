@@ -7,6 +7,7 @@ import 'package:pillowcast/core/links.dart';
 import 'package:pillowcast/core/plex_api.dart';
 import 'package:pillowcast/core/plex_models.dart';
 import 'package:pillowcast/core/prefs.dart';
+import 'package:pillowcast/core/recovery.dart';
 import 'package:pillowcast/core/sleep_timer.dart';
 import 'package:pillowcast/player/player_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -138,6 +139,40 @@ void main() {
     watch.reset();
     expect(at(62), isFalse);
     expect(at(82), isTrue);
+  });
+
+  test('Recovery waits longer each time, then gives up', () {
+    final r = Recovery();
+    final t = DateTime(2026);
+    DateTime at(int s) => t.add(Duration(seconds: s));
+    expect([for (final s in [0, 1, 5, 10, 20, 40]) r.next(at(s))!.inSeconds], [0, 2, 4, 8, 15, 15]);
+    expect(r.next(at(200)), isNull);
+    expect(r.isActive, isFalse);
+    expect(r.next(at(300)), Duration.zero);
+    r.recovered(at(301));
+    expect(r.next(at(305))!.inSeconds, 2); // lost again at once
+    r.recovered(at(310));
+    expect(r.next(at(400)), Duration.zero);
+  });
+
+  test('a dropped stream is not the end of the video', () {
+    expect(endedEarly(position: 600, duration: 1400), isTrue);
+    expect(endedEarly(position: 1390, duration: 1400), isFalse);
+    expect(endedEarly(position: 7100, duration: 7200), isFalse); // within 2%
+    expect(endedEarly(position: 601, duration: 1400, lastEarlyEnd: 600), isFalse); // the file really stops there
+    expect(endedEarly(position: 10, duration: 0), isFalse);
+  });
+
+  test('SleepWatch notices the clock jumping', () {
+    var woke = 0;
+    final w = SleepWatch(() => woke++);
+    final t = DateTime(2026);
+    w.look(t);
+    w.look(t.add(const Duration(seconds: 2)));
+    expect(woke, 0);
+    w.look(t.add(const Duration(hours: 7)));
+    expect(woke, 1);
+    w.dispose();
   });
 
   group('Shortcut links', () {

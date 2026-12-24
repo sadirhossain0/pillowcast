@@ -42,6 +42,8 @@ class FakePlex {
   /// Titles and summaries changed by editing, by ratingKey.
   final edits = <String, Map<String, String>>{};
   final deleted = <String>{};
+  /// The server can't be reached, as just after waking up.
+  bool offline = false;
 
   String get base => 'http://127.0.0.1:${_server.port}';
 
@@ -274,6 +276,7 @@ class FakePlex {
       // ---- the media server
       if (token != accountToken && token != kidsToken) return await empty(401);
 
+      if (offline && (path == '/identity' || path.startsWith('/library/'))) return await empty(503);
       if (path == '/identity') return await json(_container({'machineIdentifier': machineID}));
       if (path == '/library/sections') {
         return await json(_container({
@@ -299,6 +302,10 @@ class FakePlex {
       if (req.method == 'PUT' && RegExp(r'^/library/sections/\d+/all$').hasMatch(path)) {
         edits[q['id']!] = {'title': q['title.value']!, 'summary': q['summary.value']!};
         return await empty();
+      }
+      if (req.uri.queryParameters['sort'] == 'viewCount:desc') {
+        final all = path == '/library/sections/2/all' ? [_show] : _movies;
+        return await json(_items([for (final (i, m) in all.indexed) {...m, 'viewCount': 9 - i}]));
       }
       if (path == '/library/sections/1/all') {
         final actor = q['actor'];

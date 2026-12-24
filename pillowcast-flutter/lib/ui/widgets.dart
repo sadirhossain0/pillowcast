@@ -127,7 +127,7 @@ class ProgressLine extends StatelessWidget {
           const Positioned.fill(child: ColoredBox(color: Color(0x66000000))),
           FractionallySizedBox(
             widthFactor: value.clamp(0, 1),
-            child: const DecoratedBox(decoration: BoxDecoration(gradient: AppTheme.accentGradient)),
+            child: DecoratedBox(decoration: BoxDecoration(gradient: AppTheme.accentGradient)),
           ),
         ]),
       );
@@ -179,10 +179,10 @@ class PosterCard extends StatelessWidget {
 
 /// A wide card: Continue Watching, episodes, extras.
 class LandscapeCard extends StatelessWidget {
-  const LandscapeCard({super.key, required this.item, this.width = 280, this.onTap, this.autofocus = false, this.subtitle});
+  const LandscapeCard({super.key, required this.item, this.width = 280, this.onTap, this.onLongPress, this.autofocus = false, this.subtitle});
   final PlexItem item;
   final double width;
-  final VoidCallback? onTap;
+  final VoidCallback? onTap, onLongPress;
   final bool autofocus;
   final String? subtitle;
 
@@ -196,6 +196,7 @@ class LandscapeCard extends StatelessWidget {
         FocusCard(
           autofocus: autofocus,
           onTap: onTap,
+          onLongPress: onLongPress,
           child: AspectRatio(
             aspectRatio: 16 / 9,
             child: Stack(fit: StackFit.expand, children: [
@@ -219,8 +220,8 @@ class _PosterPlaceholder extends StatelessWidget {
   final String title;
   @override
   Widget build(BuildContext context) => DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(colors: [Color(0xFF221E3D), Color(0xFF15132A)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(colors: [AppTheme.surface, AppTheme.bar], begin: Alignment.topLeft, end: Alignment.bottomRight),
         ),
         child: Center(
           child: Padding(
@@ -248,7 +249,7 @@ class _UnwatchedDot extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         width: 10,
         height: 10,
-        decoration: const BoxDecoration(gradient: AppTheme.accentGradient, shape: BoxShape.circle),
+        decoration: BoxDecoration(gradient: AppTheme.accentGradient, shape: BoxShape.circle),
       );
 }
 
@@ -258,7 +259,7 @@ class _WatchedCheck extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(2),
         decoration: const BoxDecoration(color: Color(0xAA000000), shape: BoxShape.circle),
-        child: const Icon(Icons.check, size: 14, color: AppTheme.accent),
+        child: Icon(Icons.check, size: 14, color: AppTheme.accent),
       );
 }
 
@@ -339,7 +340,7 @@ class PrimaryButton extends StatelessWidget {
         onTap: onPressed,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
-          decoration: const BoxDecoration(gradient: AppTheme.accentGradient),
+          decoration: BoxDecoration(gradient: AppTheme.accentGradient),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(icon, color: Colors.black, size: 22),
             const SizedBox(width: 8),

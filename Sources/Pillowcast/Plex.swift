@@ -999,6 +999,12 @@ struct PlexServer: Hashable, Sendable {
         return (container.items, container.totalSize ?? container.size ?? container.items.count)
     }
 
+    /// What you've played most in a library.
+    func mostPlayed(section: String) async throws -> [PlexItem] {
+        try await libraryItems(section: section, sort: "viewCount:desc", unwatchedOnly: false, start: 0, size: 10)
+            .items.filter { ($0.viewCount ?? 0) > 0 }
+    }
+
     func metadata(_ ratingKey: String) async throws -> PlexItem {
         guard let item = try await get("/library/metadata/\(ratingKey)", [("includeMarkers", "1")]).items.first else {
             throw PlexError.message("That item is no longer on the server.")
