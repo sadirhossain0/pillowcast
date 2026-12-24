@@ -301,7 +301,7 @@ public sealed class PlayerController : Model, IEngineListener
         {
             server = found;
             // The server answers but the file doesn't play: let Plex convert it.
-            if (recovery.Attempts > 3) forceTranscode = true;
+            if (recovery.OpenedInVain()) forceTranscode = true;
             StartStream();
             await Time.Delay(30_000, cancel);
         }

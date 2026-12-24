@@ -175,9 +175,11 @@ public class PlayerTest : PlexTest
         Fake.Asleep = true;
         Engine.Stall();
         Until("a server that's gone", () => App.OfflineServers.Count > 0);
+        Pass(60_000);
         Assert.Null(Player.ErrorMessage);
         Fake.Asleep = false;
         Until("playing on", () => Engine.Opened.Count == 2 && Player.CurrentTime > 15.5, step: 250);
+        Assert.False(Player.IsTranscoding); // The file was never the problem.
     }
 
     [Fact]

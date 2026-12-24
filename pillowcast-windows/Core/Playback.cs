@@ -13,8 +13,8 @@ public sealed class Recovery
     public const long Limit = 3 * 60_000;
     private static readonly int[] delays = [0, 2000, 4000, 8000, 15000];
     private long? ends, recoveredAt;
+    private int attempts, opened;
 
-    public int Attempts { get; private set; }
     public bool IsActive => ends != null;
 
     /// <summary>How long to wait before the next try, or null once it has gone on for too long.</summary>
@@ -23,7 +23,7 @@ public sealed class Recovery
         if (ends == null)
         {
             // Lost again right after coming back: carry on counting, so it isn't opened over and over.
-            if (recoveredAt is not { } at || now - at > 30_000) Attempts = 0;
+            if (recoveredAt is not { } at || now - at > 30_000) attempts = opened = 0;
             ends = now + Limit;
         }
         else if (now > ends)
@@ -31,8 +31,14 @@ public sealed class Recovery
             Stop();
             return null;
         }
-        return delays[Math.Min(Attempts++, delays.Length - 1)];
+        return delays[Math.Min(attempts++, delays.Length - 1)];
     }
+
+    /// <summary>
+    /// Call when opening the stream again. True once the server has answered several times and it still doesn't play,
+    /// so it's the file. Tries while the server was away say nothing about that.
+    /// </summary>
+    public bool OpenedInVain() => ++opened > 3;
 
     public void Recovered(long now)
     {
@@ -44,7 +50,7 @@ public sealed class Recovery
     {
         ends = null;
         recoveredAt = null;
-        Attempts = 0;
+        attempts = opened = 0;
     }
 }
 

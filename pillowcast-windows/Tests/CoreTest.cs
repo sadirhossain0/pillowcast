@@ -90,6 +90,10 @@ public class CoreTest : AppTest
         r.Recovered(501_000);
         Assert.False(r.IsActive);
         Assert.Equal(2000, r.Next(502_000)); // Lost again straight away: keeps counting.
+        // Only tries the server answered say something about the file.
+        Assert.Equal([false, false, false, true], Enumerable.Range(0, 4).Select(_ => r.OpenedInVain()).ToList());
+        r.Stop();
+        Assert.False(r.OpenedInVain());
     }
 
     [Fact]
