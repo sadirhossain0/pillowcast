@@ -1,3 +1,4 @@
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -23,7 +24,7 @@ public sealed class PlayerView
     private readonly State<bool> controlsWanted = new(true);
     private readonly State<Panel?> panel = new(null);
     private readonly DispatcherTimer hiding = new() { Interval = TimeSpan.FromSeconds(3) };
-    private readonly Grid root = new() { Background = Theme.Black.Brush(), IsTabStop = true, UseSystemFocusVisuals = false };
+    private readonly Stage root = new() { Background = Theme.Black.Brush(), IsTabStop = true, UseSystemFocusVisuals = false };
     public UIElement View => root;
 
     /// <summary>The controls also show whenever playback has stopped, so it's clear what happened.</summary>
@@ -75,7 +76,7 @@ public sealed class PlayerView
         {
             if (e.NewFocusedElement == null || e.NewFocusedElement is ScrollViewer s && !IsInside(s)) e.TrySetNewFocusedElement(root);
         };
-        new Effect(() => Native.HideCursor(!ShowsControls && panel.Value == null && !modes.IsMini && c.ErrorMessage == null && c.StillWatchingLeft == null));
+        new Effect(() => root.HidesPointer(!ShowsControls && panel.Value == null && !modes.IsMini && c.ErrorMessage == null && c.StillWatchingLeft == null));
         // The subtitles move up to make room.
         new Effect(() => (c.Engine as MpvEngine)?.Set("sub-pos", ShowsControls && !modes.IsMini ? "86" : "100"));
 
@@ -84,7 +85,6 @@ public sealed class PlayerView
         Effect.OnCleanup(() =>
         {
             hiding.Stop();
-            Native.HideCursor(false);
             Effect.Untracked(modes.LeavePlayer);
         });
     }
@@ -656,6 +656,27 @@ public sealed class PlayerView
             ("Ctrl+Shift+M", "Mini player"), ("Ctrl+Shift+L", "Let clicks through the mini player"), ("Ctrl+Shift+T", "Keep on top"), ("Ctrl+Shift+P", "Private viewing"), ("Esc", "Leave full screen, or close the player"), ("?", "This list"),
         }) panel.Children.Add(Column(1, Label(key, 14, weight: Theme.SemiBold), Label(action, 13, Theme.Subtle)).Margin(10, 6, 10, 6));
         return panel;
+    }
+}
+
+/// <summary>Where the mouse pointer can be hidden.</summary>
+public sealed partial class Stage : Grid
+{
+    private bool hidden;
+
+    public void HidesPointer(bool hide)
+    {
+        if (hide == hidden) return;
+        hidden = hide;
+        if (hide)
+        {
+            // WinUI has no "none": a pointer that's gone shows as nothing.
+            var gone = InputSystemCursor.Create(InputSystemCursorShape.Arrow);
+            ProtectedCursor = gone;
+            gone.Dispose();
+        }
+        else ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.Arrow);
+        Native.RefreshPointer();
     }
 }
 

@@ -48,7 +48,6 @@ public sealed partial class MainWindow : Window
         everything = Effect.Root(() => new Effect(Build));
         Closed += (_, _) =>
         {
-            Native.HideCursor(false);
             App.ClosePlayer();
             everything.Dispose();
             Prefs.Flush();

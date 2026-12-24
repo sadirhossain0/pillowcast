@@ -18,7 +18,7 @@ internal static unsafe partial class Native
     [LibraryImport("powrprof.dll")] private static partial byte SetSuspendState(byte hibernate, byte force, byte noWake);
     [LibraryImport("user32.dll")] public static partial uint GetDpiForWindow(nint window);
     [LibraryImport("user32.dll")] public static partial int GetCursorPos(out Point point);
-    [LibraryImport("user32.dll")] private static partial int ShowCursor(int show);
+    [LibraryImport("user32.dll")] private static partial int SetCursorPos(int x, int y);
     [LibraryImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static partial nint GetWindowLong(nint window, int index);
     [LibraryImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static partial nint SetWindowLong(nint window, int index, nint value);
     [LibraryImport("user32.dll")] private static partial int SetLayeredWindowAttributes(nint window, uint colour, byte alpha, uint flags);
@@ -40,12 +40,10 @@ internal static unsafe partial class Native
     public static void TurnOffDisplay() => PostMessage(0xFFFF, 0x0112, 0xF170, 2);
     public static void Sleep() => Task.Run(() => SetSuspendState(0, 0, 0));
 
-    private static bool cursorHidden;
-    public static void HideCursor(bool hide)
+    /// <summary>Has Windows look again at which pointer to show, without waiting for the mouse to move.</summary>
+    public static void RefreshPointer()
     {
-        if (hide == cursorHidden) return;
-        cursorHidden = hide;
-        ShowCursor(hide ? 0 : 1);
+        if (GetCursorPos(out var at) != 0) SetCursorPos(at.X, at.Y);
     }
 
     public static void DarkTitleBar(nint window)

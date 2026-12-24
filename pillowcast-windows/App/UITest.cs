@@ -50,8 +50,8 @@ internal static partial class UITest
         try
         {
             await Everything();
-            Log("PASSED");
-            Environment.ExitCode = 0;
+            Log(problems == 0 ? "PASSED" : $"{problems} problems");
+            Environment.ExitCode = problems == 0 ? 0 : 1;
         }
         catch (Exception e)
         {
@@ -63,6 +63,20 @@ internal static partial class UITest
             Log(string.Join("\n", fake.Requests.TakeLast(15)));
         }
         window.Close();
+    }
+
+    private static int problems;
+
+    /// <summary>Something the rest doesn't depend on: when it fails, the test still tries the rest.</summary>
+    private static async Task Part(string what, Func<Task> work)
+    {
+        try { await work(); }
+        catch (Exception e)
+        {
+            problems++;
+            Log($"PROBLEM with {what}: {e.Message}");
+            await Shot($"problem-{problems}");
+        }
     }
 
     private static async Task Everything()
@@ -91,7 +105,7 @@ internal static partial class UITest
             await See(look == Look.TopTen ? "Your Top 3" : "Continue Watching");
             if (look != Look.Sidebar) await Shot($"03-home-{look.Key}");
             if (look != Look.TopTen) continue;
-            ((UIElement)await See("Recently Added TV")).StartBringIntoView(new() { AnimationDesired = false });
+            ((UIElement)await See("Your Top 3")).StartBringIntoView(new() { AnimationDesired = false, VerticalAlignmentRatio = 0 });
             await Shot("03-home-topTen-lower");
         }
 
@@ -215,12 +229,15 @@ internal static partial class UITest
         await Task.Delay(700);
         Press(VirtualKey.F);
         await Until("the window again", () => !window.Modes.IsFullScreen);
-        Player.Seek(3);
-        Mouse(0.5, 0.5);
-        await Until("the pointer showing", () => PointerShows);
-        await Until("the pointer hiding", () => !PointerShows);
-        Mouse(0.5, 0.45);
-        await Until("the pointer back", () => PointerShows);
+        await Part("the pointer", async () =>
+        {
+            Player.Seek(3);
+            Mouse(0.5, 0.5);
+            await Until("the pointer showing", () => PointerShows);
+            await Until("the pointer hiding", () => !PointerShows, 10);
+            Mouse(0.5, 0.45);
+            await Until("the pointer back", () => PointerShows, 10);
+        });
 
         // Menus
         Player.Seek(3);
