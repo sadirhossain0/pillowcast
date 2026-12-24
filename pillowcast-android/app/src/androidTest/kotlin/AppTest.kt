@@ -3,7 +3,10 @@ package app.pillowcast.pillowcast
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
+import android.util.Log
 import android.view.KeyEvent
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
@@ -41,6 +44,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import kotlin.concurrent.thread
 
 /**
  * The whole app on a real device or emulator, against the stand-in Plex server: sign in, browse, manage, and play real
@@ -59,8 +63,28 @@ class AppTest {
     private val fake = FakePlex()
     private lateinit var screen: ActivityScenario<MainActivity>
 
+    /** A stuck test would otherwise wait for hours without a word: this writes down where everything is, and ends it. */
+    private val watchdog = thread(start = false, isDaemon = true, name = "watchdog") {
+        try {
+            Thread.sleep(8 * 60_000)
+        } catch (_: InterruptedException) {
+            return@thread
+        }
+        repeat(4) { round ->
+            for ((thread, stack) in Thread.getAllStackTraces()) {
+                if (stack.isEmpty() || round > 0 && thread != Looper.getMainLooper().thread) continue
+                Log.e("AppTestStuck", "$round ${thread.name}\n" + stack.take(45).joinToString("\n") { "    at $it" })
+            }
+            Thread.sleep(300)
+        }
+        Looper.getMainLooper().dump({ Log.e("AppTestStuck", it) }, "queue ")
+        shot("stuck", draw = false)
+        Process.killProcess(Process.myPid())
+    }
+
     @Before
     fun open() {
+        watchdog.start()
         // Android's own "Viewing full screen" would cover the pictures.
         instrumentation.uiAutomation.executeShellCommand("settings put secure immersive_mode_confirmations confirmed").close()
         PlexIdentity.plexTv = fake.base
@@ -83,6 +107,7 @@ class AppTest {
 
     @After
     fun close() {
+        watchdog.interrupt()
         clock = SystemClock::elapsedRealtime
         screen.close()
         fake.close()
@@ -126,10 +151,10 @@ class AppTest {
         node.performClick()
     }
 
-    private fun shot(name: String) {
+    private fun shot(name: String, draw: Boolean = true) {
         // The app only draws while the test is asking it something.
         val end = SystemClock.elapsedRealtime() + 900
-        while (SystemClock.elapsedRealtime() < end) shows(isRoot())
+        while (draw && SystemClock.elapsedRealtime() < end) shows(isRoot())
         // Gradle copies this folder back: app/build/outputs/connected_android_test_additional_output.
         val folder = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
         val image = instrumentation.uiAutomation.takeScreenshot() ?: return
