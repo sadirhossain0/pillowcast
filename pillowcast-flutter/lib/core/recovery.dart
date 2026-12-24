@@ -9,7 +9,8 @@ class Recovery {
 
   DateTime? _ends;
   DateTime? _recoveredAt;
-  int attempts = 0;
+  int _attempts = 0;
+  int _opened = 0;
 
   bool get isActive => _ends != null;
 
@@ -19,14 +20,18 @@ class Recovery {
     if (ends == null) {
       // Lost again right after coming back: carry on counting, so it isn't opened over and over.
       final recovered = _recoveredAt;
-      if (recovered == null || now.difference(recovered) > const Duration(seconds: 30)) attempts = 0;
+      if (recovered == null || now.difference(recovered) > const Duration(seconds: 30)) _attempts = _opened = 0;
       _ends = now.add(limit);
     } else if (now.isAfter(ends)) {
       stop();
       return null;
     }
-    return Duration(seconds: _delays[min(attempts++, _delays.length - 1)]);
+    return Duration(seconds: _delays[min(_attempts++, _delays.length - 1)]);
   }
+
+  /// Call when opening the stream again. True once the server has answered several times and it still doesn't
+  /// play, so it's the file. Tries while the server was away say nothing about that.
+  bool openedInVain() => ++_opened > 3;
 
   void recovered(DateTime now) {
     _ends = null;
@@ -36,7 +41,7 @@ class Recovery {
   void stop() {
     _ends = null;
     _recoveredAt = null;
-    attempts = 0;
+    _attempts = _opened = 0;
   }
 }
 

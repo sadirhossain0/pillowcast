@@ -385,6 +385,7 @@ final class PlayerController {
     /// sleep the network can take a while to return, so one try isn't enough.
     @ObservationIgnored private var recoveryEnds: Date?
     @ObservationIgnored private var recoveryAttempts = 0
+    @ObservationIgnored private var openedInVain = 0
     @ObservationIgnored private var recoveredAt = Date.distantPast
     @ObservationIgnored private var recoveryTask: Task<Void, Never>?
     /// Where the stream last stopped before the end of the video.
@@ -834,7 +835,7 @@ final class PlayerController {
             }
         } else {
             // Lost again right after coming back: carry on counting, so it isn't opened over and over.
-            if -recoveredAt.timeIntervalSinceNow > 30 { recoveryAttempts = 0 }
+            if -recoveredAt.timeIntervalSinceNow > 30 { (recoveryAttempts, openedInVain) = (0, 0) }
             recoveryEnds = Date().addingTimeInterval(180)
         }
         let delays: [Double] = [0, 2, 4, 8, 15]
@@ -858,8 +859,10 @@ final class PlayerController {
                 }
                 self.server = found
             }
-            // The server answers but the file doesn't play: let Plex convert it.
-            if self.recoveryAttempts > 3 { self.forceTranscode = true }
+            // The server answers but the file doesn't play: let Plex convert it. Tries while the server was
+            // away say nothing about the file.
+            self.openedInVain += 1
+            if self.openedInVain > 3 { self.forceTranscode = true }
             self.restartStream(at: self.currentTime)
             try? await Task.sleep(for: .seconds(30))
             guard !Task.isCancelled, self.recoveryEnds != nil else { return }
@@ -872,6 +875,7 @@ final class PlayerController {
         recoveryTask = nil
         recoveryEnds = nil
         recoveryAttempts = 0
+        openedInVain = 0
     }
 
     /// The error card's button; nil when there's nothing to try again.

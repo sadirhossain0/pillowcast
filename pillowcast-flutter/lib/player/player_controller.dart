@@ -345,6 +345,10 @@ class PlayerController extends ChangeNotifier {
     _seekWhenLoaded = null;
     final token = ++_loadToken;
     _notify();
+    // Before it opens: choosing it again while it starts can leave mpv waiting for sound that never comes.
+    final audio = isTranscoding ? -1 : audioStreams.indexWhere((s) => s.id == selectedAudioID);
+    await player.setAudioTrack(audio < 0 ? AudioTrack.auto() : AudioTrack('${audio + 1}', null, null));
+    if (token != _loadToken || _disposed) return;
     await player.open(
       Media(url, httpHeaders: headers.isEmpty ? null : headers, start: resumeAt > 3 ? Duration(milliseconds: (resumeAt * 1000).round()) : null),
       play: true,
@@ -416,17 +420,13 @@ class PlayerController extends ChangeNotifier {
 
   // MARK: Tracks
 
-  /// Applies the chosen audio and subtitles once mpv has listed the file's tracks.
+  /// Applies the chosen subtitles once mpv has listed the file's tracks.
   Future<void> _applyTrackChoice() async {
     if (_tracksApplied || item == null || isTranscoding) return;
     final tracks = player.state.tracks;
-    final audio = _real(tracks.audio);
-    final subs = _real(tracks.subtitle);
-    if (audio.isEmpty && audioStreams.isNotEmpty) return;
+    if (_real(tracks.audio).isEmpty && audioStreams.isNotEmpty) return;
     _tracksApplied = true;
-    final ai = audioStreams.indexWhere((s) => s.id == selectedAudioID);
-    if (ai >= 0 && ai < audio.length) await player.setAudioTrack(audio[ai]);
-    await _applySubtitle(subs);
+    await _applySubtitle(_real(tracks.subtitle));
   }
 
   List<T> _real<T>(List<T> list) => list.where((t) {
@@ -513,7 +513,7 @@ class PlayerController extends ChangeNotifier {
     if (found == null) return _reconnect();
     _server = found;
     // The server answers but the file doesn't play: let Plex convert it.
-    if (_recovery.attempts > 3) _forceTranscode = true;
+    if (_recovery.openedInVain()) _forceTranscode = true;
     _recoveryTimer = Timer(const Duration(seconds: 30), _retryOrGiveUp);
     await _restartStream();
   }
