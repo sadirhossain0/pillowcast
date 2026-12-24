@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -59,6 +60,8 @@ class AppTest {
 
     @Before
     fun open() {
+        // Android's own "Viewing full screen" would cover the pictures.
+        instrumentation.uiAutomation.executeShellCommand("settings put secure immersive_mode_confirmations confirmed").close()
         PlexIdentity.plexTv = fake.base
         PlexIdentity.appPlexTv = fake.base
         instrumentation.runOnMainSync {
@@ -123,7 +126,9 @@ class AppTest {
     }
 
     private fun shot(name: String) {
-        Thread.sleep(500)
+        // The app only draws while the test is asking it something.
+        val end = SystemClock.elapsedRealtime() + 900
+        while (SystemClock.elapsedRealtime() < end) shows(isRoot())
         // Gradle copies this folder back: app/build/outputs/connected_android_test_additional_output.
         val folder = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
         val image = instrumentation.uiAutomation.takeScreenshot() ?: return

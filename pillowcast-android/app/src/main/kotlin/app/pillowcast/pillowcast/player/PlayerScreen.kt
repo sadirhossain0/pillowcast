@@ -362,11 +362,14 @@ private fun BoxScope.Picture(engine: ExoEngine, c: PlayerController, raised: Boo
     }
     val background = Prefs.string(Prefs.SUBTITLE_BACKGROUND)
     val scale = Prefs.int(Prefs.SUBTITLE_SIZE) / 100f
+    // By the shorter side, so it's as big on a phone held upright as on its side.
+    val screen = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+    val textSize = SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * scale * minOf(screen.width, screen.height)
     AndroidView(
         { context -> SubtitleView(context).apply { setApplyEmbeddedFontSizes(false) }.also { subtitles = it } },
         Modifier.fillMaxSize().padding(bottom = if (raised) 96.dp else 0.dp),
     ) { view ->
-        view.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * scale)
+        view.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textSize)
         view.setStyle(
             CaptionStyleCompat(
                 android.graphics.Color.WHITE,
