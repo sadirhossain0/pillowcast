@@ -193,6 +193,19 @@ public sealed class WindowModes : Model
         bar.ButtonHoverBackgroundColor = look.Surface;
     }
 
+    /// <summary>
+    /// After a time without one, Windows draws the title bar over the page instead of above it. Asking for the one and
+    /// then the other has it look again.
+    /// </summary>
+    private void PutTitleBarBack()
+    {
+        window.ExtendsContentIntoTitleBar = true;
+        window.ExtendsContentIntoTitleBar = false;
+        if (!AppWindowTitleBar.IsCustomizationSupported()) return;
+        app.TitleBar.ResetToDefault();
+        Colour(Look.Current);
+    }
+
     private void Smallest(double width, double height)
     {
         if (Frame is not { } frame) return;
@@ -237,6 +250,7 @@ public sealed class WindowModes : Model
         app.SetPresenter(on ? AppWindowPresenterKind.FullScreen : AppWindowPresenterKind.Overlapped);
         IsFullScreen = on;
         if (on) return;
+        PutTitleBarBack();
         Smallest(480, 300);
         OnTop(window.App.Player != null && KeepOnTop);
     }
@@ -288,6 +302,7 @@ public sealed class WindowModes : Model
             frame.IsMaximizable = true;
             frame.IsAlwaysOnTop = KeepOnTop;
         }
+        PutTitleBarBack();
         if (before is { } b) app.MoveAndResize(b);
         before = null;
         Smallest(480, 300);

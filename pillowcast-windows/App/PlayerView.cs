@@ -559,14 +559,12 @@ public sealed class PlayerView
             Panel.More => Live(MorePanel),
             _ => KeysPanel(),
         };
-        // Below the window's own buttons, which are drawn over the video.
-        var top = modes.IsFullScreen ? 0 : 36;
         var close = IconButton("Close", Icons.Close, () =>
         {
             Open(null);
             TakeFocus();
-        }, 13).At(HorizontalAlignment.Right, VerticalAlignment.Top).Margin(0, top + 12, 12, 0);
-        var side = Layers(Scroll(new Border { Child = content, Padding = new(14, 18, 14, 18) }).With(s => s.Margin = new(0, top, 0, 0)), close);
+        }, 13).At(HorizontalAlignment.Right, VerticalAlignment.Top).Margin(0, 12, 12, 0);
+        var side = Layers(Scroll(new Border { Child = content, Padding = new(14, 18, 14, 18) }), close);
         (side.Width, side.HorizontalAlignment, side.Background) = (Math.Min(400, Effect.Untracked(() => ui.Width) * 0.92), HorizontalAlignment.Right, Look.Current.Surface.Fade(0.98).Brush());
         side.Loaded += (_, _) => close.Focus(FocusState.Programmatic);
         return side;

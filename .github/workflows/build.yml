@@ -215,7 +215,11 @@ jobs:
           $null = $app.Handle
           Start-Sleep 12
           $app.Refresh()
-          if ($app.HasExited) { throw "It ended with $($app.ExitCode)." }
+          if ($app.HasExited) {
+            Get-Content "$env:APPDATA/Pillowcast/Pillowcast/crash.txt" -ErrorAction SilentlyContinue
+            Get-ChildItem "$env:RUNNER_TEMP/unzipped" -Filter *.pri | Format-Table Name, Length
+            throw "It ended with $($app.ExitCode)."
+          }
           if ($app.MainWindowTitle -ne 'Pillowcast') { throw "Its window is called '$($app.MainWindowTitle)'." }
           $app.CloseMainWindow() | Out-Null
           if (!$app.WaitForExit(15000)) { $app.Kill(); throw "It didn't close." }

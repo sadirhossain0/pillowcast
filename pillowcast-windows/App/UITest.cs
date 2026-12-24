@@ -74,7 +74,7 @@ internal static partial class UITest
         catch (Exception e)
         {
             problems++;
-            Log($"PROBLEM with {what}: {e.Message}");
+            Log($"PROBLEM with {what}: {e.Message} (page {window.Root.ActualWidth} x {window.Root.ActualHeight})");
             await Shot($"problem-{problems}");
         }
     }
@@ -198,11 +198,13 @@ internal static partial class UITest
         await Until("M muting", () => Player.IsMuted);
         Press(VirtualKey.M);
         var before = window.AppWindow.Size;
+        var page = window.Root.ActualHeight;
         Press(VirtualKey.F);
         await Until("F filling the screen", () => window.Modes.IsFullScreen && window.AppWindow.Size != before);
         await Shot("13-full-screen");
         Press(VirtualKey.Escape);
         await Until("Esc leaving full screen", () => !window.Modes.IsFullScreen && window.AppWindow.Size == before);
+        await Part("the title bar", () => Until("the page below the title bar", () => Math.Abs(window.Root.ActualHeight - page) < 1, 5));
         Player.Seek(3);
         Press(VirtualKey.M, VirtualKey.Control, VirtualKey.Shift);
         await Until("the mini player", () => window.Modes.IsMini && window.AppWindow.Size.Width < before.Width / 2);
@@ -210,6 +212,7 @@ internal static partial class UITest
         await Shot("14-mini", wholeScreen: true);
         Press(VirtualKey.Escape);
         await Until("the full window again", () => !window.Modes.IsMini && window.AppWindow.Size == before);
+        await Part("the title bar", () => Until("the page below the title bar", () => Math.Abs(window.Root.ActualHeight - page) < 1, 5));
 
         // The mouse: one click pauses, a double click fills the screen and leaves the video as it was
         Player.Seek(3);
@@ -229,6 +232,7 @@ internal static partial class UITest
         await Task.Delay(700);
         Press(VirtualKey.F);
         await Until("the window again", () => !window.Modes.IsFullScreen);
+        await Part("the title bar", () => Until("the page below the title bar", () => Math.Abs(window.Root.ActualHeight - page) < 1, 5));
         await Part("the pointer", async () =>
         {
             Player.Seek(3);
