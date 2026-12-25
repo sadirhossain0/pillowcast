@@ -1,0 +1,5 @@
+bin/
+obj/
+/libmpv/
+/publish/
+TestResults/

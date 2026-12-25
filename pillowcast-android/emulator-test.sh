@@ -7,7 +7,12 @@ mkdir -p shots
 app=app.pillowcast.pillowcast
 failed=0
 
+adb logcat -c
+adb logcat > shots/phone-log.txt &
+log=$!
 (cd pillowcast-android && ./gradlew connectedDebugAndroidTest) || failed=1
+kill $log
+grep "AppTestStuck" shots/phone-log.txt | cut -c1-220 | head -400
 
 # Fails when it isn't running a while after opening.
 opens() {

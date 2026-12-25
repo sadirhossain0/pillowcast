@@ -82,7 +82,7 @@ For Mac, Windows, Android and Android TV.
 | Remote control navigation | | | | ✓ |
 | `pillowcast://` links | ✓ | ✓ | ✓ | ✓ |
 
-The Mac app is native Swift (`Sources/`). Android phones, tablets and Android TV share one native Kotlin app (`pillowcast-android/`), and Windows has a Flutter app (`pillowcast-flutter/`), with the same features.
+The Mac app is native Swift (`Sources/`), the Windows app is native C# with WinUI 3 (`pillowcast-windows/`), and Android phones, tablets and Android TV share one native Kotlin app (`pillowcast-android/`), all with the same features. The Flutter app they replace (`pillowcast-flutter/`) is only used for tests on Linux.
 
 ## Install
 
@@ -149,6 +149,15 @@ Every push builds and tests all four apps on GitHub Actions. The tests sign in, 
 open build/Pillowcast.app
 ```
 
+**Windows.** Install the [.NET 10 SDK](https://dotnet.microsoft.com/download) and put `libmpv-2.dll` in `pillowcast-windows/libmpv` (the address and checksum are in `.github/workflows/build.yml`), then:
+
+```powershell
+cd pillowcast-windows
+dotnet run --project App
+dotnet test Tests
+dotnet run --project App -p:UITest=true -- --out screenshots   # the whole app against a fake Plex server
+```
+
 **Android and Android TV.** With JDK 21 and the Android SDK:
 
 ```sh
@@ -158,13 +167,6 @@ cd pillowcast-android
 ./gradlew connectedDebugAndroidTest  # the whole app, on a device or emulator
 ```
 
-**Windows.** Install [Flutter](https://docs.flutter.dev/get-started/install), then:
-
-```bash
-cd pillowcast-flutter
-flutter build windows       # on Windows
-```
-
 **Tests of the Flutter app.** `flutter test` runs the unit tests. `flutter test integration_test -d <device>` runs the whole app against the fake Plex server in `test/support/fake_plex.dart`.
 
 **Signing the APK.** Release APKs are signed with the key in the `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD` repository secrets. Without them (in a fork, say) the APK is signed with a debug key and won't install over the real app. Keep a backup of the key: Android won't accept updates to an installed copy without it.
@@ -172,7 +174,7 @@ flutter build windows       # on Windows
 ## Privacy
 
 - You sign in on plex.tv in your browser, so Pillowcast never sees your password.
-- Your Plex token is kept in the macOS Keychain, Windows Credential Manager, or the Android Keystore.
+- Your Plex token is kept in the macOS Keychain or the Android Keystore, or on Windows in a file encrypted for your account.
 - Pillowcast talks only to plex.tv and your own Plex servers. There's no tracking or analytics.
 
 ## Notes

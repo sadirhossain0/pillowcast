@@ -20,6 +20,12 @@ done
 echo no | "$tools/avdmanager" create avd --force -n test --package "$image" --device "$device" || exit 1
 printf 'hw.cpu.ncore=2\nhw.ramSize=4096M\ndisk.dataPartition.size=6000M\n' >> "$ANDROID_AVD_HOME/test.avd/config.ini" || exit 1
 
+# On a fresh machine adb and the emulator would each make adb's key at the same moment, and an emulator that
+# read the one that lost refuses adb for good ("device unauthorized"). So the key is there before it starts.
+mkdir -p "$HOME/.android"
+[ -s "$HOME/.android/adbkey" ] || "$adb" keygen "$HOME/.android/adbkey" || exit 1
+"$adb" start-server || exit 1
+
 nohup "$ANDROID_HOME/emulator/emulator" -port 5554 -avd test -no-window -gpu swiftshader_indirect -noaudio \
   -no-boot-anim -no-snapshot -camera-back none > "$log" 2>&1 &
 emulator=$!

@@ -59,6 +59,8 @@ android {
         isIncludeAndroidResources = true
         all {
             it.maxHeapSize = "2g"
+            // Robolectric fetches its Android by itself, so it needs telling about the mirror too (see settings.gradle.kts).
+            it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
             it.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
         }
     }
